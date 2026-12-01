@@ -56,6 +56,7 @@ import {
   computeNetworkAndStoreKPIs,
   computeMonthlyBreakdown,
   computeSingleStoreDeepDive,
+  computeQuarterlyFYAnalysis,
   toDateInputStr,
   formatFullDate
 } from "../utils/kpiAnalyticsProcessor";
@@ -112,7 +113,9 @@ export default function StoreKPIAnalytics({ onBack = null, storeTargetsMap = nul
   const [billMode, setBillMode] = useState("retail"); // "retail" (excl BI-) | "total" | "bulk" (BI- only)
 
   // Sub-views & Table Sorting
-  const [activeSubTab, setActiveSubTab] = useState("overview"); // "overview" | "monthly" | "matrix"
+  const [activeSubTab, setActiveSubTab] = useState("overview"); // "overview" | "monthly" | "quarterly" | "matrix"
+  const [customSelectedFY, setCustomSelectedFY] = useState("LATEST");
+  const [customQuarters, setCustomQuarters] = useState([2, 3]); // Q2+Q3 default combo
   const [sortConfig, setSortConfig] = useState({ key: "totalSales", dir: "desc" });
   const [storeSearch, setStoreSearch] = useState("");
   const [copiedWhatsApp, setCopiedWhatsApp] = useState(false);
@@ -304,6 +307,17 @@ export default function StoreKPIAnalytics({ onBack = null, storeTargetsMap = nul
       }
     );
   }, [selectedStore, indexed.records, filtered.periodRecords, filtered.modeRecords, filtered.prevPeriodRecords, activeTargets, billMode, tillDayEnabled, tillDayCutoff]);
+
+  // 6. Quarter-wise, Half-Yearly, Custom Quarter Combo & Financial Year Judgment Analysis
+  const quarterlyAnalysis = useMemo(() => {
+    return computeQuarterlyFYAnalysis(indexed.records, {
+      stateFilter: selectedStore === "ALL" ? stateFilter : "ALL",
+      billMode,
+      singleStore: selectedStore,
+      customSelectedFY,
+      customQuarters
+    });
+  }, [indexed.records, stateFilter, billMode, selectedStore, customSelectedFY, customQuarters]);
 
   // Sorted & searched store rows for Leaderboard table
   const displayedStoreRows = useMemo(() => {
@@ -956,6 +970,11 @@ export default function StoreKPIAnalytics({ onBack = null, storeTargetsMap = nul
             setActiveSubTab("overview");
             setHubMode("stats");
           }}
+          onOpenQuarterFY={() => {
+            setSelectedStore("ALL");
+            setActiveSubTab("quarterly");
+            setHubMode("stats");
+          }}
         />
       ) : selectedStore !== "ALL" && singleStoreData ? (
         /* ========================================================================= */
@@ -964,6 +983,11 @@ export default function StoreKPIAnalytics({ onBack = null, storeTargetsMap = nul
         <SingleStoreView
           storeName={selectedStore}
           data={singleStoreData}
+          quarterlyAnalysis={quarterlyAnalysis}
+          customSelectedFY={customSelectedFY}
+          setCustomSelectedFY={setCustomSelectedFY}
+          customQuarters={customQuarters}
+          setCustomQuarters={setCustomQuarters}
           periodLabel={filtered.activePeriodLabel}
           billMode={billMode}
           onBackToAll={() => setSelectedStore("ALL")}
@@ -1072,6 +1096,7 @@ export default function StoreKPIAnalytics({ onBack = null, storeTargetsMap = nul
             {[
               { id: "overview", label: "🏆 Champions & Store Leaderboard" },
               { id: "monthly", label: "📆 Month-by-Month Per Store Avg" },
+              { id: "quarterly", label: "📅 Quarter, Half-Year & FY Judgment" },
               { id: "matrix", label: "🎯 UPT vs ABV Quadrant & Charts" }
             ].map(tab => (
               <button
@@ -1499,6 +1524,22 @@ export default function StoreKPIAnalytics({ onBack = null, storeTargetsMap = nul
           )}
 
           {/* ===================================================================== */}
+          {/* SUB-TAB 2.5: QUARTER, HALF-YEAR & FINANCIAL YEAR JUDGMENT             */}
+          {/* ===================================================================== */}
+          {activeSubTab === "quarterly" && (
+            <QuarterlyFYView
+              analysis={quarterlyAnalysis}
+              singleStore="ALL"
+              billMode={billMode}
+              customSelectedFY={customSelectedFY}
+              setCustomSelectedFY={setCustomSelectedFY}
+              customQuarters={customQuarters}
+              setCustomQuarters={setCustomQuarters}
+              onSelectStore={(st) => setSelectedStore(st)}
+            />
+          )}
+
+          {/* ===================================================================== */}
           {/* SUB-TAB 3: 4-QUADRANT MATRIX & BAR BENCHMARK CHARTS                   */}
           {/* ===================================================================== */}
           {activeSubTab === "matrix" && (
@@ -1646,8 +1687,21 @@ export default function StoreKPIAnalytics({ onBack = null, storeTargetsMap = nul
 /* ========================================================================= */
 /* SINGLE STORE DEEP DIVE SUB-COMPONENT                                      */
 /* ========================================================================= */
-function SingleStoreView({ storeName, data, periodLabel, billMode, onBackToAll, onSwitchBillMode }) {
+function SingleStoreView({
+  storeName,
+  data,
+  quarterlyAnalysis,
+  customSelectedFY,
+  setCustomSelectedFY,
+  customQuarters,
+  setCustomQuarters,
+  periodLabel,
+  billMode,
+  onBackToAll,
+  onSwitchBillMode
+}) {
   const { storeRow, networkSummary, retailStats, bulkStats, combinedStats, dailySeries, bestDay, bestUptDay, categories, monthlyHistory } = data;
+  const [storeSectionTab, setStoreSectionTab] = useState("monthly"); // 'monthly' | 'quarterly'
 
   return (
     <div className="space-y-6">
@@ -1870,66 +1924,97 @@ function SingleStoreView({ storeName, data, periodLabel, billMode, onBackToAll, 
             </div>
           </div>
 
-          {/* SINGLE STORE MONTHLY HISTORY TABLE */}
-          <div className="bg-white/80 dark:bg-slate-900/75 rounded-2xl border border-white/80 dark:border-white/10 shadow-sm overflow-hidden">
-            <div className="p-4 sm:p-5 border-b border-slate-200/70 dark:border-slate-700/70">
-              <h3 className="text-base font-bold text-slate-900 dark:text-white">
-                {storeName} — Month-by-Month Complete KPI Record
-              </h3>
-            </div>
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse text-xs">
-                <thead>
-                  <tr className="bg-slate-50/90 dark:bg-slate-800/90 text-slate-600 dark:text-slate-300 uppercase text-[11px] border-b border-slate-200 dark:border-slate-700">
-                    <th className="py-3 px-3">Month</th>
-                    <th className="py-3 px-3 text-right">Store Sales</th>
-                    <th className="py-3 px-3 text-right">Net Store Avg</th>
-                    <th className="py-3 px-3 text-right">Bills (Ret/BI)</th>
-                    <th className="py-3 px-3 text-right">Qty</th>
-                    <th className="py-3 px-3 text-right">Store ABV (Rank)</th>
-                    <th className="py-3 px-3 text-right">Store UPT (Rank)</th>
-                    <th className="py-3 px-3 text-right">ASP</th>
-                    <th className="py-3 px-3 text-right">Daily Avg</th>
-                    <th className="py-3 px-3 text-right">MoM %</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                  {[...monthlyHistory].reverse().map(m => (
-                    <tr key={m.mKey} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/50">
-                      <td className="py-3 px-3">
-                        <div className="font-bold text-slate-900 dark:text-white">{m.mLabel}</div>
-                        <div className="text-[10px] text-slate-400">{m.tillLabel} • Rank #{m.storeRankSales || "-"}</div>
-                      </td>
-                      <td className="py-3 px-3 text-right font-bold text-slate-900 dark:text-white">{formatCurrency(m.storeSales)}</td>
-                      <td className="py-3 px-3 text-right text-slate-500">{formatCurrency(m.perStoreAverage)}</td>
-                      <td className="py-3 px-3 text-right">
-                        <span className="font-semibold">{m.storeBills}</span>
-                        <span className="text-[10px] text-slate-400 ml-1">({m.storeRetailBills}/{m.storeBulkBills})</span>
-                      </td>
-                      <td className="py-3 px-3 text-right">{m.storeQty}</td>
-                      <td className="py-3 px-3 text-right font-bold text-violet-600">
-                        {formatCurrency(m.storeABV)}
-                        {m.storeRankABV && <span className="text-[10px] text-slate-400 ml-1">(#{m.storeRankABV})</span>}
-                      </td>
-                      <td className="py-3 px-3 text-right font-bold text-emerald-600">
-                        {m.storeUPT.toFixed(2)}
-                        {m.storeRankUPT && <span className="text-[10px] text-slate-400 ml-1">(#{m.storeRankUPT})</span>}
-                      </td>
-                      <td className="py-3 px-3 text-right">{formatCurrency(m.storeASP)}</td>
-                      <td className="py-3 px-3 text-right">{formatCurrency(m.storeDailyAvg)}</td>
-                      <td className="py-3 px-3 text-right font-bold">
-                        {m.momGrowthPct !== null ? (
-                          <span className={m.momGrowthPct >= 0 ? "text-emerald-600" : "text-rose-600"}>
-                            {m.momGrowthPct >= 0 ? "+" : ""}{m.momGrowthPct.toFixed(1)}%
-                          </span>
-                        ) : "—"}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+          {/* SINGLE STORE MONTHLY vs QUARTER & FY TAB SWITCH */}
+          <div className="flex flex-wrap items-center gap-2 bg-white/60 dark:bg-slate-900/60 backdrop-blur-md p-1.5 rounded-2xl border border-white/80 dark:border-white/10 w-fit">
+            <button
+              onClick={() => setStoreSectionTab("monthly")}
+              className={`px-4 py-2 text-xs sm:text-sm font-semibold rounded-xl transition-all cursor-pointer ${
+                storeSectionTab === "monthly" ? "bg-blue-600 text-white shadow-sm" : "text-slate-600 dark:text-slate-300"
+              }`}
+            >
+              📆 Monthly History Table
+            </button>
+            <button
+              onClick={() => setStoreSectionTab("quarterly")}
+              className={`px-4 py-2 text-xs sm:text-sm font-semibold rounded-xl transition-all cursor-pointer ${
+                storeSectionTab === "quarterly" ? "bg-indigo-600 text-white shadow-sm" : "text-slate-600 dark:text-slate-300"
+              }`}
+            >
+              📅 Quarter, Half-Year & FY Judgment
+            </button>
           </div>
+
+          {storeSectionTab === "quarterly" ? (
+            <QuarterlyFYView
+              analysis={quarterlyAnalysis}
+              singleStore={storeName}
+              billMode={billMode}
+              customSelectedFY={customSelectedFY}
+              setCustomSelectedFY={setCustomSelectedFY}
+              customQuarters={customQuarters}
+              setCustomQuarters={setCustomQuarters}
+            />
+          ) : (
+            <div className="bg-white/80 dark:bg-slate-900/75 rounded-2xl border border-white/80 dark:border-white/10 shadow-sm overflow-hidden">
+              <div className="p-4 sm:p-5 border-b border-slate-200/70 dark:border-slate-700/70">
+                <h3 className="text-base font-bold text-slate-900 dark:text-white">
+                  {storeName} — Month-by-Month Complete KPI Record
+                </h3>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead>
+                    <tr className="bg-slate-50/90 dark:bg-slate-800/90 text-slate-600 dark:text-slate-300 uppercase text-[11px] border-b border-slate-200 dark:border-slate-700">
+                      <th className="py-3 px-3">Month</th>
+                      <th className="py-3 px-3 text-right">Store Sales</th>
+                      <th className="py-3 px-3 text-right">Net Store Avg</th>
+                      <th className="py-3 px-3 text-right">Bills (Ret/BI)</th>
+                      <th className="py-3 px-3 text-right">Qty</th>
+                      <th className="py-3 px-3 text-right">Store ABV (Rank)</th>
+                      <th className="py-3 px-3 text-right">Store UPT (Rank)</th>
+                      <th className="py-3 px-3 text-right">ASP</th>
+                      <th className="py-3 px-3 text-right">Daily Avg</th>
+                      <th className="py-3 px-3 text-right">MoM %</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                    {[...monthlyHistory].reverse().map(m => (
+                      <tr key={m.mKey} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/50">
+                        <td className="py-3 px-3">
+                          <div className="font-bold text-slate-900 dark:text-white">{m.mLabel}</div>
+                          <div className="text-[10px] text-slate-400">{m.tillLabel} • Rank #{m.storeRankSales || "-"}</div>
+                        </td>
+                        <td className="py-3 px-3 text-right font-bold text-slate-900 dark:text-white">{formatCurrency(m.storeSales)}</td>
+                        <td className="py-3 px-3 text-right text-slate-500">{formatCurrency(m.perStoreAverage)}</td>
+                        <td className="py-3 px-3 text-right">
+                          <span className="font-semibold">{m.storeBills}</span>
+                          <span className="text-[10px] text-slate-400 ml-1">({m.storeRetailBills}/{m.storeBulkBills})</span>
+                        </td>
+                        <td className="py-3 px-3 text-right">{m.storeQty}</td>
+                        <td className="py-3 px-3 text-right font-bold text-violet-600">
+                          {formatCurrency(m.storeABV)}
+                          {m.storeRankABV && <span className="text-[10px] text-slate-400 ml-1">(#{m.storeRankABV})</span>}
+                        </td>
+                        <td className="py-3 px-3 text-right font-bold text-emerald-600">
+                          {m.storeUPT.toFixed(2)}
+                          {m.storeRankUPT && <span className="text-[10px] text-slate-400 ml-1">(#{m.storeRankUPT})</span>}
+                        </td>
+                        <td className="py-3 px-3 text-right">{formatCurrency(m.storeASP)}</td>
+                        <td className="py-3 px-3 text-right">{formatCurrency(m.storeDailyAvg)}</td>
+                        <td className="py-3 px-3 text-right font-bold">
+                          {m.momGrowthPct !== null ? (
+                            <span className={m.momGrowthPct >= 0 ? "text-emerald-600" : "text-rose-600"}>
+                              {m.momGrowthPct >= 0 ? "+" : ""}{m.momGrowthPct.toFixed(1)}%
+                            </span>
+                          ) : "—"}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
 
           {/* CATEGORY MIX IF AVAILABLE */}
           {categories.length > 0 && (
@@ -1973,7 +2058,8 @@ function ExecutiveDashboardView({
   onChangeBillMode,
   onOpenStats,
   onSelectStore,
-  onSelectMonth
+  onSelectMonth,
+  onOpenQuarterFY
 }) {
   const { summary, storeRows } = kpi;
   const topSales = [...storeRows].sort((a, b) => b.totalSales - a.totalSales).slice(0, 5);
@@ -2024,6 +2110,14 @@ function ExecutiveDashboardView({
               🌐 Total (All)
             </button>
           </div>
+
+          <button
+            onClick={onOpenQuarterFY}
+            className="px-4 py-2.5 bg-indigo-900/50 hover:bg-indigo-900/70 text-white border border-white/25 font-bold text-xs sm:text-sm rounded-xl shadow-md flex items-center gap-2 transition-all cursor-pointer"
+          >
+            <Calendar size={15} />
+            <span>Quarter & FY Avg</span>
+          </button>
 
           <button
             onClick={onOpenStats}
@@ -2253,6 +2347,480 @@ function ExecutiveDashboardView({
                 </div>
               </div>
             ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* ========================================================================= */
+/* QUARTER, HALF-YEARLY & FINANCIAL YEAR JUDGMENT VIEW                       */
+/* ========================================================================= */
+function QuarterlyFYView({
+  analysis,
+  singleStore = "ALL",
+  billMode = "retail",
+  customSelectedFY,
+  setCustomSelectedFY,
+  customQuarters,
+  setCustomQuarters,
+  onSelectStore = null
+}) {
+  const { fyList, currentFY, previousFY, comparisonRows, customComboResult, judgments } = analysis || {};
+
+  if (!fyList || fyList.length === 0) {
+    return (
+      <div className="bg-white/80 dark:bg-slate-900/75 rounded-2xl p-8 text-center text-slate-500">
+        No Financial Year / Quarter records available in this filter mode.
+      </div>
+    );
+  }
+
+  const toggleQuarter = (qNum) => {
+    setCustomQuarters(prev => {
+      if (prev.includes(qNum)) {
+        if (prev.length === 1) return prev; // Keep at least 1 quarter selected
+        return prev.filter(x => x !== qNum);
+      }
+      return [...prev, qNum].sort((a, b) => a - b);
+    });
+  };
+
+  const PRESETS = [
+    { label: "Q1 (Apr–Jun)", q: [1] },
+    { label: "Q2 (Jul–Sep)", q: [2] },
+    { label: "Q3 (Oct–Dec)", q: [3] },
+    { label: "Q4 (Jan–Mar)", q: [4] },
+    { label: "H1 (Q1+Q2)", q: [1, 2] },
+    { label: "H2 (Q3+Q4)", q: [3, 4] },
+    { label: "Q2+Q3 (Jul–Dec)", q: [2, 3] },
+    { label: "Full FY (All 4)", q: [1, 2, 3, 4] }
+  ];
+
+  const isPresetActive = (pQ) =>
+    pQ.length === customQuarters.length && pQ.every((val, idx) => val === customQuarters[idx]);
+
+  const TONE_MAP = {
+    emerald: "bg-emerald-50/90 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-800 text-emerald-900 dark:text-emerald-200",
+    blue: "bg-blue-50/90 dark:bg-blue-950/30 border-blue-200 dark:border-blue-800 text-blue-900 dark:text-blue-200",
+    violet: "bg-violet-50/90 dark:bg-violet-950/30 border-violet-200 dark:border-violet-800 text-violet-900 dark:text-violet-200",
+    amber: "bg-amber-50/90 dark:bg-amber-950/30 border-amber-200 dark:border-amber-800 text-amber-900 dark:text-amber-200",
+    rose: "bg-rose-50/90 dark:bg-rose-950/30 border-rose-200 dark:border-rose-800 text-rose-900 dark:text-rose-200"
+  };
+
+  // Chart data: Q1, Q2, Q3, Q4, H1, H2, Q2+Q3, Full FY comparing Current vs Previous FY Monthly Store Pace
+  const chartData = comparisonRows.map(row => ({
+    name: row.id === "FY_TOTAL" ? "Full FY" : row.id === "Q2_Q3" ? "Q2+Q3" : row.id,
+    curPace: singleStore !== "ALL" ? Math.round(row.cur?.storeMonthlyAvg || 0) : Math.round(row.cur?.monthlyPerStoreAvg || 0),
+    prevPace: singleStore !== "ALL" ? Math.round(row.prev?.storeMonthlyAvg || 0) : Math.round(row.prev?.monthlyPerStoreAvg || 0)
+  }));
+
+  const isSingle = singleStore !== "ALL";
+
+  return (
+    <div className="space-y-6">
+      {/* 1. AUTOMATED EXECUTIVE JUDGMENT / VERDICTS PANEL */}
+      {judgments && judgments.length > 0 && (
+        <div className="bg-white/80 dark:bg-slate-900/75 backdrop-blur-xl rounded-2xl p-5 border border-white/80 dark:border-white/10 shadow-sm">
+          <div className="flex items-center justify-between flex-wrap gap-2 mb-3">
+            <h3 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
+              <Award className="w-5 h-5 text-indigo-600" />
+              <span>
+                Quarter & Financial Year Judgment {isSingle ? `— ${singleStore}` : "(Network Summary)"}
+              </span>
+            </h3>
+            <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-indigo-100 text-indigo-700 dark:bg-indigo-900/40 dark:text-indigo-300">
+              {billMode === "retail" ? "Retail Only (No BI-)" : billMode === "bulk" ? "Only BI- Bulk" : "Total Combined"}
+            </span>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {judgments.map((j, idx) => (
+              <div key={idx} className={`p-3.5 rounded-xl border ${TONE_MAP[j.tone] || TONE_MAP.blue}`}>
+                <div className="text-xs font-bold uppercase tracking-wide mb-1">{j.title}</div>
+                <div className="text-xs sm:text-sm font-medium leading-relaxed opacity-90">{j.summary}</div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* 2. INTERACTIVE SPECIFIC QUARTER / CUSTOM MULTI-QUARTER COMBO CALCULATOR */}
+      <div className="bg-white/80 dark:bg-slate-900/75 backdrop-blur-xl rounded-2xl p-5 border border-indigo-200/70 dark:border-indigo-900/50 shadow-sm space-y-4">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div>
+            <h3 className="text-base font-bold text-slate-900 dark:text-white">
+              Custom Quarter & Multi-Quarter Average Calculator
+            </h3>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Koi bhi FY aur koi bhi Quarter combination chunein — jaise Q1, Q2+Q3, H1, H2, ya Full Financial Year
+            </p>
+          </div>
+
+          {/* FY Picker */}
+          <div className="flex flex-wrap items-center gap-1.5 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl">
+            {fyList.map(fy => (
+              <button
+                key={fy.fyStartYear}
+                onClick={() => setCustomSelectedFY(String(fy.fyStartYear))}
+                className={`px-3 py-1.5 text-xs font-bold rounded-lg transition-all cursor-pointer ${
+                  (customSelectedFY === String(fy.fyStartYear) ||
+                    (customSelectedFY === "LATEST" && fy.fyStartYear === currentFY?.fyStartYear) ||
+                    (customSelectedFY === "PREVIOUS" && fy.fyStartYear === previousFY?.fyStartYear))
+                    ? "bg-indigo-600 text-white shadow-sm"
+                    : "text-slate-600 dark:text-slate-300 hover:bg-white/70 dark:hover:bg-slate-700"
+                }`}
+              >
+                {fy.fyLabel}
+              </button>
+            ))}
+            {fyList.length > 1 && (
+              <button
+                onClick={() => setCustomSelectedFY("ALL_FY")}
+                className={`px-3 py-1.5 text-xs font-bold rounded-lg transition-all cursor-pointer ${
+                  customSelectedFY === "ALL_FY"
+                    ? "bg-indigo-600 text-white shadow-sm"
+                    : "text-slate-600 dark:text-slate-300 hover:bg-white/70 dark:hover:bg-slate-700"
+                }`}
+              >
+                All FYs Combined
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Quarter Pills + Quick Presets */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2 border-t border-slate-100 dark:border-slate-800">
+          {/* Individual multi-select Q1..Q4 */}
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-xs font-bold text-slate-500">Select Quarters:</span>
+            {[
+              { n: 1, label: "Q1 (Apr–Jun)" },
+              { n: 2, label: "Q2 (Jul–Sep)" },
+              { n: 3, label: "Q3 (Oct–Dec)" },
+              { n: 4, label: "Q4 (Jan–Mar)" }
+            ].map(q => {
+              const active = customQuarters.includes(q.n);
+              return (
+                <button
+                  key={q.n}
+                  onClick={() => toggleQuarter(q.n)}
+                  className={`px-3 py-1.5 text-xs font-bold rounded-xl border transition-all cursor-pointer ${
+                    active
+                      ? "bg-blue-600 text-white border-blue-600 shadow-sm"
+                      : "bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-300 dark:border-slate-700 hover:border-blue-400"
+                  }`}
+                >
+                  {active ? "✓ " : ""}{q.label}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Quick Presets */}
+          <div className="flex flex-wrap items-center gap-1.5">
+            {PRESETS.map(p => (
+              <button
+                key={p.label}
+                onClick={() => setCustomQuarters(p.q)}
+                className={`px-2.5 py-1 text-[11px] font-semibold rounded-lg transition-all cursor-pointer ${
+                  isPresetActive(p.q)
+                    ? "bg-indigo-100 text-indigo-700 dark:bg-indigo-900/50 dark:text-indigo-300 ring-1 ring-indigo-400"
+                    : "bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:bg-slate-200"
+                }`}
+              >
+                {p.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Custom Combo Results Banner & Cards */}
+        {customComboResult && customComboResult.hasData ? (
+          <div className="space-y-4 pt-2">
+            <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 rounded-xl bg-indigo-50/80 dark:bg-indigo-950/30 border border-indigo-200/70 dark:border-indigo-800/60 text-xs">
+              <span className="font-bold text-indigo-800 dark:text-indigo-200">
+                Selected Window: {customComboResult.label}
+              </span>
+              <span className="text-indigo-600 dark:text-indigo-300 font-medium">
+                📅 {formatFullDate(customComboResult.minDate)} – {formatFullDate(customComboResult.maxDate)} ({customComboResult.monthsCount} Months • {customComboResult.activeDays}d)
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+              <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200/70 dark:border-slate-700/70">
+                <div className="text-[11px] font-semibold text-slate-500">
+                  {isSingle ? "STORE PERIOD TOTAL" : "PERIOD TOTAL SALES"}
+                </div>
+                <div className="text-xl font-bold text-slate-900 dark:text-white mt-1">
+                  {formatLakhs(isSingle ? customComboResult.storeSales : customComboResult.sales)}
+                </div>
+                <div className="text-[10px] text-slate-400 mt-1">
+                  {formatCurrency(isSingle ? customComboResult.storeSales : customComboResult.sales)}
+                </div>
+              </div>
+
+              <div className="p-3.5 rounded-2xl bg-gradient-to-br from-indigo-600 to-blue-700 text-white shadow-sm">
+                <div className="text-[11px] font-semibold text-indigo-100">
+                  {isSingle ? "STORE MONTHLY AVG" : "MONTHLY AVG / STORE"}
+                </div>
+                <div className="text-xl font-bold mt-1">
+                  {formatLakhs(isSingle ? customComboResult.storeMonthlyAvg : customComboResult.monthlyPerStoreAvg)}
+                  <span className="text-xs font-normal text-indigo-100"> / mo</span>
+                </div>
+                <div className="text-[10px] text-indigo-100 mt-1">
+                  {isSingle
+                    ? `Net Store Avg: ${formatLakhs(customComboResult.monthlyPerStoreAvg)}/mo`
+                    : `Period Total Avg/Store: ${formatLakhs(customComboResult.perStoreTotal)}`}
+                </div>
+              </div>
+
+              <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200/70 dark:border-slate-700/70">
+                <div className="text-[11px] font-semibold text-slate-500">DIVISION MONTHLY AVG</div>
+                <div className="text-sm font-bold text-slate-900 dark:text-white mt-1.5">
+                  <span className="text-blue-600">MH: {formatLakhs(customComboResult.mhMonthlyPerStoreAvg)}/mo</span>
+                </div>
+                <div className="text-sm font-bold text-purple-600 mt-0.5">
+                  MP: {formatLakhs(customComboResult.mpMonthlyPerStoreAvg)}/mo
+                </div>
+              </div>
+
+              <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200/70 dark:border-slate-700/70">
+                <div className="text-[11px] font-semibold text-slate-500">ABV & ASP</div>
+                <div className="text-xl font-bold text-violet-600 dark:text-violet-400 mt-1">
+                  {formatCurrency(isSingle ? customComboResult.storeABV : customComboResult.abv)}
+                </div>
+                <div className="text-[10px] text-slate-500 mt-1">
+                  ASP: <strong>{formatCurrency(isSingle ? customComboResult.storeASP : customComboResult.asp)}</strong> • {(isSingle ? customComboResult.storeBills : customComboResult.bills).toLocaleString()} bills
+                </div>
+              </div>
+
+              <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200/70 dark:border-slate-700/70">
+                <div className="text-[11px] font-semibold text-slate-500">UPT (BASKET SIZE)</div>
+                <div className="text-xl font-bold text-emerald-600 dark:text-emerald-400 mt-1">
+                  {(isSingle ? customComboResult.storeUPT : customComboResult.upt).toFixed(2)}
+                </div>
+                <div className="text-[10px] text-slate-500 mt-1 truncate">
+                  {!isSingle && customComboResult.topUptStore
+                    ? `🥇 #1: ${customComboResult.topUptStore.shortName} (${customComboResult.topUptStore.upt.toFixed(2)})`
+                    : `${(isSingle ? customComboResult.storeQty : customComboResult.qty).toLocaleString()} total units`}
+                </div>
+              </div>
+            </div>
+          </div>
+        ) : (
+          <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800 text-xs text-slate-500 text-center">
+            Selected Financial Year & Quarter combination ke liye data available nahi hai. Doosra FY ya Quarter select karein.
+          </div>
+        )}
+      </div>
+
+      {/* 3. COMPLETE QUARTER, HALF-YEARLY & FULL FY COMPARISON MATRIX (Current FY vs Previous FY) */}
+      <div className="bg-white/80 dark:bg-slate-900/75 backdrop-blur-xl rounded-2xl border border-white/80 dark:border-white/10 shadow-sm overflow-hidden">
+        <div className="p-4 sm:p-5 border-b border-slate-200/70 dark:border-slate-700/70 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div>
+            <h3 className="text-base font-bold text-slate-900 dark:text-white">
+              Quarter, Half-Year (H1/H2), Q2+Q3 & Financial Year Comparison Matrix
+            </h3>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              {currentFY?.fyLabel} vs {previousFY ? previousFY.fyLabel : "Prior FY"} — Period Totals, Monthly Avg/Store, UPT, ABV & YoY Growth Verdict
+            </p>
+          </div>
+        </div>
+
+        <div className="overflow-x-auto">
+          <table className="w-full text-left border-collapse text-xs">
+            <thead>
+              <tr className="bg-slate-50/90 dark:bg-slate-800/90 text-slate-600 dark:text-slate-300 uppercase text-[11px] border-b border-slate-200 dark:border-slate-700">
+                <th className="py-3 px-3">Quarter / Period</th>
+                <th className="py-3 px-3 text-right bg-blue-50/70 dark:bg-blue-950/30 text-blue-700 dark:text-blue-300">
+                  {currentFY?.fyLabel || "Current FY"} (Monthly Avg/Store)
+                </th>
+                <th className="py-3 px-3 text-right">
+                  {currentFY?.fyLabel || "Current FY"} Total & KPIs
+                </th>
+                {previousFY && (
+                  <>
+                    <th className="py-3 px-3 text-right bg-indigo-50/70 dark:bg-indigo-950/30 text-indigo-700 dark:text-indigo-300">
+                      {previousFY.fyLabel} (Monthly Avg/Store)
+                    </th>
+                    <th className="py-3 px-3 text-right">
+                      {previousFY.fyLabel} Total & KPIs
+                    </th>
+                    <th className="py-3 px-3 text-right">YoY Pace</th>
+                  </>
+                )}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+              {comparisonRows.map(row => {
+                const isHighlight = row.id === "H1" || row.id === "H2" || row.id === "Q2_Q3" || row.id === "FY_TOTAL";
+                const curVal = isSingle ? row.cur?.storeMonthlyAvg : row.cur?.monthlyPerStoreAvg;
+                const prevVal = isSingle ? row.prev?.storeMonthlyAvg : row.prev?.monthlyPerStoreAvg;
+                const curTotal = isSingle ? row.cur?.storeSales : row.cur?.sales;
+                const prevTotal = isSingle ? row.prev?.storeSales : row.prev?.sales;
+
+                return (
+                  <tr
+                    key={row.id}
+                    onClick={() => setCustomQuarters(row.qtrs)}
+                    className={`cursor-pointer transition-colors hover:bg-blue-50/60 dark:hover:bg-slate-800/60 ${
+                      row.id === "FY_TOTAL"
+                        ? "bg-indigo-50/40 dark:bg-indigo-950/20 font-semibold"
+                        : isHighlight
+                        ? "bg-slate-50/80 dark:bg-slate-800/40"
+                        : ""
+                    }`}
+                  >
+                    <td className="py-3 px-3">
+                      <div className="font-bold text-slate-900 dark:text-white">{row.label}</div>
+                      <div className="text-[10px] text-slate-400">{row.desc}</div>
+                    </td>
+
+                    <td className="py-3 px-3 text-right bg-blue-50/30 dark:bg-blue-950/10">
+                      {row.cur?.hasData ? (
+                        <div>
+                          <div className="font-bold text-blue-700 dark:text-blue-300">{formatLakhs(curVal)} / mo</div>
+                          <div className="text-[10px] text-slate-500">
+                            {row.cur.monthsCount}m{!isSingle ? ` • Total/Store ${formatLakhs(row.cur.perStoreTotal)}` : ""}
+                          </div>
+                        </div>
+                      ) : (
+                        <span className="text-slate-400">—</span>
+                      )}
+                    </td>
+
+                    <td className="py-3 px-3 text-right">
+                      {row.cur?.hasData ? (
+                        <div>
+                          <div className="font-bold text-slate-900 dark:text-white">{formatLakhs(curTotal)}</div>
+                          <div className="text-[10px] text-slate-500">
+                            UPT <strong className="text-emerald-600">{(isSingle ? row.cur.storeUPT : row.cur.upt).toFixed(2)}</strong> • ABV{" "}
+                            <strong className="text-violet-600">{formatCurrency(isSingle ? row.cur.storeABV : row.cur.abv)}</strong>
+                          </div>
+                        </div>
+                      ) : (
+                        <span className="text-slate-400">—</span>
+                      )}
+                    </td>
+
+                    {previousFY && (
+                      <>
+                        <td className="py-3 px-3 text-right bg-indigo-50/30 dark:bg-indigo-950/10">
+                          {row.prev?.hasData ? (
+                            <div>
+                              <div className="font-bold text-indigo-700 dark:text-indigo-300">{formatLakhs(prevVal)} / mo</div>
+                              <div className="text-[10px] text-slate-500">
+                                {row.prev.monthsCount}m{!isSingle ? ` • Total/Store ${formatLakhs(row.prev.perStoreTotal)}` : ""}
+                              </div>
+                            </div>
+                          ) : (
+                            <span className="text-slate-400">—</span>
+                          )}
+                        </td>
+
+                        <td className="py-3 px-3 text-right">
+                          {row.prev?.hasData ? (
+                            <div>
+                              <div className="font-bold text-slate-900 dark:text-white">{formatLakhs(prevTotal)}</div>
+                              <div className="text-[10px] text-slate-500">
+                                UPT <strong className="text-emerald-600">{(isSingle ? row.prev.storeUPT : row.prev.upt).toFixed(2)}</strong> • ABV{" "}
+                                <strong className="text-violet-600">{formatCurrency(isSingle ? row.prev.storeABV : row.prev.abv)}</strong>
+                              </div>
+                            </div>
+                          ) : (
+                            <span className="text-slate-400">—</span>
+                          )}
+                        </td>
+
+                        <td className="py-3 px-3 text-right font-bold">
+                          {row.yoyPacePct !== null ? (
+                            <span className={`px-2 py-0.5 rounded-md ${row.yoyPacePct >= 0 ? "bg-emerald-100 text-emerald-700" : "bg-rose-100 text-rose-700"}`}>
+                              {row.yoyPacePct >= 0 ? "+" : ""}{row.yoyPacePct.toFixed(1)}%
+                            </span>
+                          ) : (
+                            <span className="text-slate-400">—</span>
+                          )}
+                        </td>
+                      </>
+                    )}
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* 4. QUARTER COMPARISON BAR CHART */}
+      <div className="bg-white/80 dark:bg-slate-900/75 backdrop-blur-xl rounded-2xl p-5 border border-white/80 dark:border-white/10 shadow-sm">
+        <div className="mb-4">
+          <h3 className="text-base font-bold text-slate-900 dark:text-white">
+            Quarter-Wise Monthly Store Pace ({currentFY?.fyLabel}{previousFY ? ` vs ${previousFY.fyLabel}` : ""})
+          </h3>
+          <p className="text-xs text-slate-500">Comparing Monthly Avg/Store across Q1, Q2, Q3, Q4, H1, H2, Q2+Q3 & Full FY</p>
+        </div>
+        <div className="h-72 w-full">
+          <ResponsiveContainer width="100%" height="100%">
+            <BarChart data={chartData} margin={{ top: 10, right: 10, left: 0, bottom: 0 }}>
+              <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
+              <XAxis dataKey="name" fontSize={11} stroke="#64748b" />
+              <YAxis fontSize={11} stroke="#64748b" tickFormatter={(v) => `₹${(v / 100000).toFixed(1)}L`} />
+              <Tooltip formatter={(val) => formatCurrency(val)} />
+              <Legend wrapperStyle={{ fontSize: "12px" }} />
+              {previousFY && <Bar dataKey="prevPace" name={`${previousFY.fyLabel} Monthly/Store`} fill="#94a3b8" radius={[5, 5, 0, 0]} />}
+              <Bar dataKey="curPace" name={`${currentFY?.fyLabel} Monthly/Store`} fill="#2563eb" radius={[5, 5, 0, 0]} />
+            </BarChart>
+          </ResponsiveContainer>
+        </div>
+      </div>
+
+      {/* 5. STORE-BY-STORE RANKING FOR CUSTOM SELECTED QUARTERS (All Stores Mode) */}
+      {!isSingle && customComboResult?.hasData && customComboResult.storeRows.length > 0 && (
+        <div className="bg-white/80 dark:bg-slate-900/75 backdrop-blur-xl rounded-2xl border border-white/80 dark:border-white/10 shadow-sm overflow-hidden">
+          <div className="p-4 sm:p-5 border-b border-slate-200/70 dark:border-slate-700/70">
+            <h3 className="text-base font-bold text-slate-900 dark:text-white">
+              Store Ranking for {customComboResult.label}
+            </h3>
+            <p className="text-xs text-slate-500">Click any store row to view its individual Single Store Quarter & FY scorecard</p>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr className="bg-slate-50/90 dark:bg-slate-800/90 text-slate-600 dark:text-slate-300 uppercase text-[11px] border-b border-slate-200 dark:border-slate-700">
+                  <th className="py-3 px-3">#</th>
+                  <th className="py-3 px-3">Store Name</th>
+                  <th className="py-3 px-3 text-right">Period Sales</th>
+                  <th className="py-3 px-3 text-right">Monthly Avg</th>
+                  <th className="py-3 px-3 text-right">vs Net Avg</th>
+                  <th className="py-3 px-3 text-right">Bills</th>
+                  <th className="py-3 px-3 text-right">ABV</th>
+                  <th className="py-3 px-3 text-right">UPT</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                {customComboResult.storeRows.map((s, idx) => (
+                  <tr
+                    key={s.store}
+                    onClick={() => onSelectStore && onSelectStore(s.store)}
+                    className="hover:bg-blue-50/60 dark:hover:bg-slate-800/60 cursor-pointer transition-colors"
+                  >
+                    <td className="py-2.5 px-3 font-bold text-slate-500">#{idx + 1}</td>
+                    <td className="py-2.5 px-3 font-bold text-slate-900 dark:text-white">{s.store}</td>
+                    <td className="py-2.5 px-3 text-right font-bold text-slate-900 dark:text-white">{formatLakhs(s.sales)}</td>
+                    <td className="py-2.5 px-3 text-right font-semibold text-blue-600">{formatLakhs(s.monthlyAvg)}/mo</td>
+                    <td className="py-2.5 px-3 text-right">
+                      <span className={`px-2 py-0.5 rounded font-semibold text-[11px] ${s.vsAvgPct >= 0 ? "bg-emerald-50 text-emerald-700" : "bg-rose-50 text-rose-600"}`}>
+                        {s.vsAvgPct >= 0 ? "+" : ""}{s.vsAvgPct.toFixed(0)}%
+                      </span>
+                    </td>
+                    <td className="py-2.5 px-3 text-right">{s.bills.toLocaleString()}</td>
+                    <td className="py-2.5 px-3 text-right font-bold text-violet-600">{formatCurrency(s.abv)}</td>
+                    <td className="py-2.5 px-3 text-right font-bold text-emerald-600">{s.upt.toFixed(2)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
         </div>
       )}

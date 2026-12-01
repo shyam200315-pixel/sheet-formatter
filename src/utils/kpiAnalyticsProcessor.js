@@ -948,3 +948,431 @@ export function computeSingleStoreDeepDive(allRecords, periodRecordsAllBills, mo
     monthlyHistory
   };
 }
+
+/**
+ * Resolve Indian Financial Year (Apr - Mar), Quarter (Q1-Q4), and Half (H1/H2) from a Date.
+ */
+export function getIndianFYInfo(d) {
+  const year = d.getFullYear();
+  const monthIdx = d.getMonth(); // 0=Jan..11=Dec
+  const fyStartYear = monthIdx >= 3 ? year : year - 1;
+  const fyLabel = `FY ${fyStartYear}-${String(fyStartYear + 1).slice(-2)}`;
+
+  let qtr = 4;
+  if (monthIdx >= 3 && monthIdx <= 5) qtr = 1;       // Apr - Jun
+  else if (monthIdx >= 6 && monthIdx <= 8) qtr = 2;  // Jul - Sep
+  else if (monthIdx >= 9 && monthIdx <= 11) qtr = 3; // Oct - Dec
+
+  const half = qtr <= 2 ? "H1" : "H2";
+  return { fyStartYear, fyLabel, qtr, half };
+}
+
+const QUARTER_META = [
+  { id: "Q1", label: "Q1 (Apr–Jun)", qtrs: [1], desc: "First Quarter" },
+  { id: "Q2", label: "Q2 (Jul–Sep)", qtrs: [2], desc: "Second Quarter" },
+  { id: "Q3", label: "Q3 (Oct–Dec)", qtrs: [3], desc: "Third Quarter (Festive)" },
+  { id: "Q4", label: "Q4 (Jan–Mar)", qtrs: [4], desc: "Fourth Quarter" },
+  { id: "H1", label: "H1 (Q1+Q2: Apr–Sep)", qtrs: [1, 2], desc: "First Half-Year" },
+  { id: "H2", label: "H2 (Q3+Q4: Oct–Mar)", qtrs: [3, 4], desc: "Second Half-Year" },
+  { id: "Q2_Q3", label: "Q2+Q3 (Jul–Dec)", qtrs: [2, 3], desc: "Mid & Festive Season (Q2+Q3)" },
+  { id: "FY_TOTAL", label: "Full FY (Q1–Q4: Apr–Mar)", qtrs: [1, 2, 3, 4], desc: "Complete Financial Year" }
+];
+
+function summarizeBucketRecords(recList, singleStore = "ALL") {
+  if (!recList || recList.length === 0) {
+    return {
+      hasData: false,
+      sales: 0,
+      qty: 0,
+      bills: 0,
+      activeStores: 0,
+      monthsCount: 0,
+      activeDays: 0,
+      perStoreTotal: 0,
+      monthlyTotalAvg: 0,
+      monthlyPerStoreAvg: 0,
+      abv: 0,
+      upt: 0,
+      asp: 0,
+      mhMonthlyPerStoreAvg: 0,
+      mpMonthlyPerStoreAvg: 0,
+      topSalesStore: null,
+      topUptStore: null,
+      topAbvStore: null,
+      storeSales: 0,
+      storeMonthlyAvg: 0,
+      storeBills: 0,
+      storeQty: 0,
+      storeABV: 0,
+      storeUPT: 0,
+      storeASP: 0,
+      storeRows: [],
+      minDate: null,
+      maxDate: null
+    };
+  }
+
+  let totalSales = 0;
+  let totalQty = 0;
+  const billsSet = new Set();
+  const daysSet = new Set();
+  const monthBuckets = new Map();
+  const storeBuckets = new Map();
+  let minDate = null;
+  let maxDate = null;
+
+  for (let i = 0; i < recList.length; i++) {
+    const r = recList[i];
+    totalSales += r.a;
+    totalQty += r.q;
+    billsSet.add(r.b);
+    daysSet.add(r.dKey);
+    if (!minDate || r.d < minDate) minDate = r.d;
+    if (!maxDate || r.d > maxDate) maxDate = r.d;
+
+    let mb = monthBuckets.get(r.mKey);
+    if (!mb) {
+      mb = { sales: 0, stores: new Set(), mhSales: 0, mhStores: new Set(), mpSales: 0, mpStores: new Set() };
+      monthBuckets.set(r.mKey, mb);
+    }
+    mb.sales += r.a;
+    mb.stores.add(r.s);
+    if (r.st === "MH") {
+      mb.mhSales += r.a;
+      mb.mhStores.add(r.s);
+    } else if (r.st === "MP") {
+      mb.mpSales += r.a;
+      mb.mpStores.add(r.s);
+    }
+
+    let sb = storeBuckets.get(r.s);
+    if (!sb) {
+      sb = {
+        store: r.s,
+        shortName: r.s.replace(/^WM[HP]\d{3}\s*-\s*/i, ""),
+        code: r.s.split(" ")[0],
+        state: r.st,
+        sales: 0,
+        qty: 0,
+        bills: new Set(),
+        months: new Set(),
+        days: new Set()
+      };
+      storeBuckets.set(r.s, sb);
+    }
+    sb.sales += r.a;
+    sb.qty += r.q;
+    sb.bills.add(r.b);
+    sb.months.add(r.mKey);
+    sb.days.add(r.dKey);
+  }
+
+  const monthsCount = monthBuckets.size;
+  const activeStores = storeBuckets.size;
+  const bills = billsSet.size;
+  const perStoreTotal = activeStores > 0 ? totalSales / activeStores : 0;
+  const monthlyTotalAvg = monthsCount > 0 ? totalSales / monthsCount : 0;
+
+  // Compute true monthly average per store (average of each month's Per-Store Avg so new/mid-year stores are handled fairly)
+  let sumMonthlyPSA = 0;
+  let mhPSASum = 0;
+  let mhMonthCount = 0;
+  let mpPSASum = 0;
+  let mpMonthCount = 0;
+  monthBuckets.forEach(mb => {
+    if (mb.stores.size > 0) sumMonthlyPSA += mb.sales / mb.stores.size;
+    if (mb.mhStores.size > 0) {
+      mhPSASum += mb.mhSales / mb.mhStores.size;
+      mhMonthCount += 1;
+    }
+    if (mb.mpStores.size > 0) {
+      mpPSASum += mb.mpSales / mb.mpStores.size;
+      mpMonthCount += 1;
+    }
+  });
+
+  const monthlyPerStoreAvg = monthsCount > 0 ? sumMonthlyPSA / monthsCount : 0;
+  const mhMonthlyPerStoreAvg = mhMonthCount > 0 ? mhPSASum / mhMonthCount : 0;
+  const mpMonthlyPerStoreAvg = mpMonthCount > 0 ? mpPSASum / mpMonthCount : 0;
+
+  const storeRows = Array.from(storeBuckets.values())
+    .map(sb => {
+      const sBills = sb.bills.size;
+      const sMonths = sb.months.size;
+      return {
+        store: sb.store,
+        shortName: sb.shortName,
+        code: sb.code,
+        state: sb.state,
+        sales: sb.sales,
+        monthlyAvg: sMonths > 0 ? sb.sales / sMonths : 0,
+        qty: sb.qty,
+        bills: sBills,
+        monthsCount: sMonths,
+        activeDays: sb.days.size,
+        abv: sBills > 0 ? sb.sales / sBills : 0,
+        upt: sBills > 0 ? sb.qty / sBills : 0,
+        asp: sb.qty > 0 ? sb.sales / sb.qty : 0,
+        vsAvgPct: monthlyPerStoreAvg > 0 && sMonths > 0 ? ((sb.sales / sMonths - monthlyPerStoreAvg) / monthlyPerStoreAvg) * 100 : 0
+      };
+    })
+    .sort((a, b) => b.sales - a.sales);
+
+  const byUpt = [...storeRows].filter(s => s.bills >= 5).sort((a, b) => b.upt - a.upt);
+  const byAbv = [...storeRows].filter(s => s.bills >= 5).sort((a, b) => b.abv - a.abv);
+
+  const singleObj = singleStore !== "ALL" ? storeRows.find(s => s.store === singleStore) : null;
+
+  return {
+    hasData: true,
+    sales: totalSales,
+    qty: totalQty,
+    bills,
+    activeStores,
+    monthsCount,
+    activeDays: daysSet.size,
+    perStoreTotal,
+    monthlyTotalAvg,
+    monthlyPerStoreAvg,
+    abv: bills > 0 ? totalSales / bills : 0,
+    upt: bills > 0 ? totalQty / bills : 0,
+    asp: totalQty > 0 ? totalSales / totalQty : 0,
+    mhMonthlyPerStoreAvg,
+    mpMonthlyPerStoreAvg,
+    topSalesStore: storeRows[0] || null,
+    topUptStore: byUpt[0] || storeRows[0] || null,
+    topAbvStore: byAbv[0] || storeRows[0] || null,
+    storeSales: singleObj ? singleObj.sales : 0,
+    storeMonthlyAvg: singleObj ? singleObj.monthlyAvg : 0,
+    storeBills: singleObj ? singleObj.bills : 0,
+    storeQty: singleObj ? singleObj.qty : 0,
+    storeABV: singleObj ? singleObj.abv : 0,
+    storeUPT: singleObj ? singleObj.upt : 0,
+    storeASP: singleObj ? singleObj.asp : 0,
+    storeRows,
+    minDate,
+    maxDate
+  };
+}
+
+/**
+ * Full Quarter-wise, Half-Yearly, Custom Multi-Quarter Combo & Financial Year Comparison Engine.
+ */
+export function computeQuarterlyFYAnalysis(
+  records,
+  { stateFilter = "ALL", billMode = "retail", singleStore = "ALL", customSelectedFY = "LATEST", customQuarters = [2, 3] } = {}
+) {
+  if (!records || records.length === 0) {
+    return {
+      fyList: [],
+      currentFY: null,
+      previousFY: null,
+      fyDataMap: {},
+      comparisonRows: [],
+      customComboResult: null,
+      judgments: []
+    };
+  }
+
+  // Group records by fyStartYear & quarter
+  const fyGrouped = new Map();
+  const fyLabels = new Map();
+
+  for (let i = 0; i < records.length; i++) {
+    const r = records[i];
+    if (stateFilter !== "ALL" && r.st !== stateFilter) continue;
+    if (billMode === "retail" && r.isBulk) continue;
+    if (billMode === "bulk" && !r.isBulk) continue;
+
+    const { fyStartYear, fyLabel, qtr } = getIndianFYInfo(r.d);
+    fyLabels.set(fyStartYear, fyLabel);
+
+    let fEntry = fyGrouped.get(fyStartYear);
+    if (!fEntry) {
+      fEntry = { 1: [], 2: [], 3: [], 4: [], all: [] };
+      fyGrouped.set(fyStartYear, fEntry);
+    }
+    fEntry[qtr].push(r);
+    fEntry.all.push(r);
+  }
+
+  const fyYears = Array.from(fyGrouped.keys()).sort((a, b) => a - b);
+  const fyList = fyYears.map(y => ({ fyStartYear: y, fyLabel: fyLabels.get(y) }));
+
+  if (fyYears.length === 0) {
+    return { fyList: [], currentFY: null, previousFY: null, fyDataMap: {}, comparisonRows: [], customComboResult: null, judgments: [] };
+  }
+
+  const currentFYYear = fyYears[fyYears.length - 1];
+  const previousFYYear = fyYears.length >= 2 ? fyYears[fyYears.length - 2] : null;
+  const currentFY = { fyStartYear: currentFYYear, fyLabel: fyLabels.get(currentFYYear) };
+  const previousFY = previousFYYear ? { fyStartYear: previousFYYear, fyLabel: fyLabels.get(previousFYYear) } : null;
+
+  // Compute all 8 standard periods (Q1..Q4, H1, H2, Q2+Q3, Full FY) for every FY
+  const fyDataMap = {};
+  fyYears.forEach(fyY => {
+    const fEntry = fyGrouped.get(fyY);
+    const periods = {};
+    QUARTER_META.forEach(meta => {
+      const merged = [];
+      meta.qtrs.forEach(q => {
+        const arr = fEntry[q];
+        for (let idx = 0; idx < arr.length; idx++) merged.push(arr[idx]);
+      });
+      periods[meta.id] = {
+        ...meta,
+        ...summarizeBucketRecords(merged, singleStore)
+      };
+    });
+    fyDataMap[fyY] = periods;
+  });
+
+  // Side-by-Side Comparison Matrix: Current FY vs Previous FY across all 8 periods
+  const comparisonRows = QUARTER_META.map(meta => {
+    const cur = fyDataMap[currentFYYear]?.[meta.id] || null;
+    const prev = previousFYYear ? fyDataMap[previousFYYear]?.[meta.id] : null;
+
+    const curPace = singleStore !== "ALL" ? (cur?.storeMonthlyAvg || 0) : (cur?.monthlyPerStoreAvg || 0);
+    const prevPace = singleStore !== "ALL" ? (prev?.storeMonthlyAvg || 0) : (prev?.monthlyPerStoreAvg || 0);
+    const yoyPacePct = cur?.hasData && prev?.hasData && prevPace > 0 ? ((curPace - prevPace) / prevPace) * 100 : null;
+
+    const curTotal = singleStore !== "ALL" ? (cur?.storeSales || 0) : (cur?.sales || 0);
+    const prevTotal = singleStore !== "ALL" ? (prev?.storeSales || 0) : (prev?.sales || 0);
+    const yoyTotalPct = cur?.hasData && prev?.hasData && prevTotal > 0 ? ((curTotal - prevTotal) / prevTotal) * 100 : null;
+
+    return {
+      id: meta.id,
+      label: meta.label,
+      desc: meta.desc,
+      qtrs: meta.qtrs,
+      cur,
+      prev,
+      yoyPacePct,
+      yoyTotalPct
+    };
+  });
+
+  // Custom Multi-Quarter Combination Result (user picks FY + any subset of Q1, Q2, Q3, Q4)
+  const targetFYYear = customSelectedFY === "LATEST"
+    ? currentFYYear
+    : customSelectedFY === "PREVIOUS" && previousFYYear
+    ? previousFYYear
+    : Number(customSelectedFY) || currentFYYear;
+
+  const customQList = Array.isArray(customQuarters) && customQuarters.length > 0 ? [...customQuarters].sort((a, b) => a - b) : [1];
+  let customRecords = [];
+  if (customSelectedFY === "ALL_FY") {
+    fyYears.forEach(fyY => {
+      customQList.forEach(q => {
+        customRecords = customRecords.concat(fyGrouped.get(fyY)[q]);
+      });
+    });
+  } else if (fyGrouped.has(targetFYYear)) {
+    const fEntry = fyGrouped.get(targetFYYear);
+    customQList.forEach(q => {
+      customRecords = customRecords.concat(fEntry[q]);
+    });
+  }
+
+  const customComboSummary = summarizeBucketRecords(customRecords, singleStore);
+  const customComboLabel = `${customSelectedFY === "ALL_FY" ? "All FYs" : fyLabels.get(targetFYYear) || ""} • ${customQList.map(q => `Q${q}`).join(" + ")}`;
+
+  // Automated Judgment & Business Verdict Engine
+  const judgments = [];
+  const evalFYYear = previousFYYear && (!fyDataMap[currentFYYear]?.Q4?.hasData && fyDataMap[previousFYYear]?.Q4?.hasData)
+    ? previousFYYear // Full completed FY gives best complete 4-quarter pattern, while also judging current FY YoY!
+    : currentFYYear;
+  const evalFYLabel = fyLabels.get(evalFYYear);
+  const evalPeriods = fyDataMap[evalFYYear];
+
+  if (evalPeriods) {
+    const qList = ["Q1", "Q2", "Q3", "Q4"].map(id => evalPeriods[id]).filter(q => q && q.hasData);
+    if (qList.length >= 2) {
+      const getVal = (p) => (singleStore !== "ALL" ? p.storeMonthlyAvg : p.monthlyPerStoreAvg);
+      const bestQ = [...qList].sort((a, b) => getVal(b) - getVal(a))[0];
+      const weakQ = [...qList].sort((a, b) => getVal(a) - getVal(b))[0];
+      const gapPct = getVal(weakQ) > 0 ? ((getVal(bestQ) - getVal(weakQ)) / getVal(weakQ)) * 100 : 0;
+
+      judgments.push({
+        type: "best_qtr",
+        tone: "emerald",
+        title: `Strongest Quarter (${evalFYLabel})`,
+        summary: `${bestQ.label} led with ${Math.round(getVal(bestQ)).toLocaleString("en-IN")} monthly avg/store — ${gapPct.toFixed(1)}% stronger than ${weakQ.label}.`
+      });
+    }
+
+    const h1 = evalPeriods.H1;
+    const h2 = evalPeriods.H2;
+    if (h1?.hasData && h2?.hasData) {
+      const p1 = singleStore !== "ALL" ? h1.storeMonthlyAvg : h1.monthlyPerStoreAvg;
+      const p2 = singleStore !== "ALL" ? h2.storeMonthlyAvg : h2.monthlyPerStoreAvg;
+      const diffPct = p1 > 0 ? ((p2 - p1) / p1) * 100 : 0;
+      judgments.push({
+        type: "half_balance",
+        tone: diffPct >= 0 ? "blue" : "amber",
+        title: `H1 vs H2 Balance (${evalFYLabel})`,
+        summary: diffPct >= 0
+          ? `Second Half (H2: Oct–Mar) outperforms First Half (H1: Apr–Sep) by +${diffPct.toFixed(1)}% in monthly run-rate per store.`
+          : `First Half (H1: Apr–Sep) is stronger than Second Half (H2: Oct–Mar) by ${Math.abs(diffPct).toFixed(1)}% in monthly pace.`
+      });
+    }
+
+    const q23 = evalPeriods.Q2_Q3;
+    const fullFY = evalPeriods.FY_TOTAL;
+    if (q23?.hasData && fullFY?.hasData) {
+      const q23Pace = singleStore !== "ALL" ? q23.storeMonthlyAvg : q23.monthlyPerStoreAvg;
+      const fyPace = singleStore !== "ALL" ? fullFY.storeMonthlyAvg : fullFY.monthlyPerStoreAvg;
+      const lift = fyPace > 0 ? ((q23Pace - fyPace) / fyPace) * 100 : 0;
+      const share = fullFY.sales > 0 ? ((singleStore !== "ALL" ? q23.storeSales / fullFY.storeSales : q23.sales / fullFY.sales) * 100) : 0;
+      judgments.push({
+        type: "q2_q3_season",
+        tone: "violet",
+        title: `Q2 + Q3 Combined (Jul–Dec) Benchmark (${evalFYLabel})`,
+        summary: `Q2+Q3 delivers ${share.toFixed(1)}% of ${evalFYLabel} sales, pacing ${lift >= 0 ? `+${lift.toFixed(1)}% above` : `${Math.abs(lift).toFixed(1)}% below`} the full-year monthly store average.`
+      });
+    }
+  }
+
+  // Current FY vs Previous FY YoY Judgment
+  if (previousFYYear && currentFYYear !== previousFYYear) {
+    const curFull = fyDataMap[currentFYYear]?.FY_TOTAL;
+    const prevFull = fyDataMap[previousFYYear]?.FY_TOTAL;
+    const curH1 = fyDataMap[currentFYYear]?.H1;
+    const prevH1 = fyDataMap[previousFYYear]?.H1;
+
+    if (curH1?.hasData && prevH1?.hasData) {
+      const cPace = singleStore !== "ALL" ? curH1.storeMonthlyAvg : curH1.monthlyPerStoreAvg;
+      const pPace = singleStore !== "ALL" ? prevH1.storeMonthlyAvg : prevH1.monthlyPerStoreAvg;
+      const h1Growth = pPace > 0 ? ((cPace - pPace) / pPace) * 100 : 0;
+      judgments.push({
+        type: "yoy_h1",
+        tone: h1Growth >= 0 ? "emerald" : "rose",
+        title: `YoY Verdict: ${currentFY.fyLabel} H1 vs ${previousFY.fyLabel} H1`,
+        summary: `${currentFY.fyLabel} First Half (Apr–Sep) is ${h1Growth >= 0 ? `UP +${h1Growth.toFixed(1)}%` : `DOWN ${h1Growth.toFixed(1)}%`} compared to ${previousFY.fyLabel} H1 on monthly per-store average.`
+      });
+    } else if (curFull?.hasData && prevFull?.hasData) {
+      const cPace = singleStore !== "ALL" ? curFull.storeMonthlyAvg : curFull.monthlyPerStoreAvg;
+      const pPace = singleStore !== "ALL" ? prevFull.storeMonthlyAvg : prevFull.monthlyPerStoreAvg;
+      const fyGrowth = pPace > 0 ? ((cPace - pPace) / pPace) * 100 : 0;
+      judgments.push({
+        type: "yoy_pace",
+        tone: fyGrowth >= 0 ? "emerald" : "rose",
+        title: `Overall FY Run-Rate (${currentFY.fyLabel} vs ${previousFY.fyLabel})`,
+        summary: `${currentFY.fyLabel} YTD monthly store pace is ${fyGrowth >= 0 ? `+${fyGrowth.toFixed(1)}% higher` : `${Math.abs(fyGrowth).toFixed(1)}% lower`} than ${previousFY.fyLabel}'s full-year monthly store average.`
+      });
+    }
+  }
+
+  return {
+    fyList,
+    currentFY,
+    previousFY,
+    fyDataMap,
+    comparisonRows,
+    customComboResult: {
+      label: customComboLabel,
+      ...customComboSummary
+    },
+    judgments
+  };
+}
