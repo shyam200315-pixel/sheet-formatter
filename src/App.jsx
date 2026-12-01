@@ -37,12 +37,22 @@ import InstitutionalChecker from "./components/InstitutionalChecker";
 import StoreCashAnalyzer from "./components/StoreCashAnalyzer";
 import WooqerReports from "./components/WooqerReports";
 import LoyaltyAudit from "./components/LoyaltyAudit";
+import StoreKPIAnalytics from "./components/StoreKPIAnalytics";
 import TargetUpdateModal from "./components/TargetUpdateModal";
 import { getLocalStoreTargets, calculateGrandTotalTarget, saveLocalStoreTargets } from "./targetManager";
 import { loadTargetsFromCloud, subscribeToTargetUpdates } from "./firebaseConfig";
-import { Lock, Wallet, FileCheck, Sliders } from 'lucide-react';
+import { Lock, Wallet, FileCheck, Sliders, BarChart3 } from 'lucide-react';
 
 const TOOLS = [
+  {
+    id: "store-kpi",
+    title: "Store KPI & Statistics Hub",
+    description: "Monthly & Till-Date Per Store Average, UPT & ABV rankings, Retail vs Bulk (BI-) filter & Single Store Deep Dive.",
+    icon: <BarChart3 className="w-8 h-8 text-blue-600" />,
+    color: "bg-blue-100",
+    borderColor: "border-blue-200",
+    hoverBorder: "hover:border-blue-400"
+  },
   {
     id: "validator",
     title: "Daily Sales Validator",
@@ -243,6 +253,7 @@ export default function App() {
 
     const DOCK_LABELS = {
       'home': 'Home Workspace',
+      'store-kpi': 'Store KPI Hub',
       'store-cash': 'Store Cash Analyzer',
       'institutional': 'Institutional Checker',
       'validator': 'Daily Sales Report',
@@ -269,7 +280,7 @@ export default function App() {
         e.stopPropagation();
 
         const dockIds = [
-          'home', 'store-cash', 'institutional', 'validator', 
+          'home', 'store-kpi', 'store-cash', 'institutional', 'validator', 
           'dead-stock', 'storage-manager', 'best-sellers', 'orders', 'generator', 
           'stock', 'inward-tracker', 'mrp', 'secret'
         ];
@@ -943,6 +954,13 @@ export default function App() {
           {visitedTabs.has("wooqer-reports") && (
             <div className={activeTab === "wooqer-reports" ? "w-full block" : "hidden"}>
               <WooqerReports onBack={() => setActiveTab("home")} />
+            </div>
+          )}
+
+          {/* Store KPI & Statistics Hub */}
+          {visitedTabs.has("store-kpi") && (
+            <div className={activeTab === "store-kpi" ? "w-full block" : "hidden"}>
+              <StoreKPIAnalytics onBack={() => setActiveTab("home")} storeTargetsMap={storeTargetsMap} />
             </div>
           )}
         </main>
