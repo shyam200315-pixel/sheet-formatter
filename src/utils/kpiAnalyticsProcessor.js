@@ -1529,3 +1529,481 @@ export function computeStoreComparison(
     monthlySeries
   };
 }
+
+/**
+ * Helper to resolve a period token (e.g., "2025-11", "LAST_3M", "FY_2025", "Q2_2025", etc.)
+ * into a human label and matching month keys set.
+ */
+export function resolvePeriodToken(token, months) {
+  if (!months || months.length === 0 || !token) {
+    return { label: "-", monthKeys: new Set(), orderedKeys: [] };
+  }
+  const allKeys = months.map(m => m.key); // ascending e.g. ["2025-04", ..., "2026-11"]
+
+  if (token === "LAST_3M") {
+    const slice = allKeys.slice(-3);
+    return { label: `Last 3M (${months.find(m => m.key === slice[0])?.label} – ${months.find(m => m.key === slice[slice.length - 1])?.label})`, monthKeys: new Set(slice), orderedKeys: slice };
+  }
+  if (token === "PREV_3M") {
+    const slice = allKeys.slice(-6, -3);
+    return { label: slice.length ? `Prior 3M (${months.find(m => m.key === slice[0])?.label} – ${months.find(m => m.key === slice[slice.length - 1])?.label})` : "Prior 3M", monthKeys: new Set(slice), orderedKeys: slice };
+  }
+  if (token === "LAST_6M") {
+    const slice = allKeys.slice(-6);
+    return { label: `Last 6M (${months.find(m => m.key === slice[0])?.label} – ${months.find(m => m.key === slice[slice.length - 1])?.label})`, monthKeys: new Set(slice), orderedKeys: slice };
+  }
+  if (token === "PREV_6M") {
+    const slice = allKeys.slice(-12, -6);
+    return { label: slice.length ? `Prior 6M (${months.find(m => m.key === slice[0])?.label} – ${months.find(m => m.key === slice[slice.length - 1])?.label})` : "Prior 6M", monthKeys: new Set(slice), orderedKeys: slice };
+  }
+  if (token === "LAST_12M") {
+    const slice = allKeys.slice(-12);
+    return { label: `Last 12M (${months.find(m => m.key === slice[0])?.label} – ${months.find(m => m.key === slice[slice.length - 1])?.label})`, monthKeys: new Set(slice), orderedKeys: slice };
+  }
+  if (token.startsWith("FY_")) {
+    const fyYear = Number(token.replace("FY_", ""));
+    const slice = months.filter(m => getIndianFYInfo(m.minDate).fyStartYear === fyYear).map(m => m.key);
+    return { label: `FY ${fyYear}-${String(fyYear + 1).slice(-2)}`, monthKeys: new Set(slice), orderedKeys: slice };
+  }
+  if (token.startsWith("Q")) {
+    const match = token.match(/^Q([1-4])_(\d{4})$/);
+    if (match) {
+      const qNum = Number(match[1]);
+      const fyYear = Number(match[2]);
+      const slice = months.filter(m => {
+        const info = getIndianFYInfo(m.minDate);
+        return info.fyStartYear === fyYear && info.qtr === qNum;
+      }).map(m => m.key);
+      return { label: `Q${qNum} FY ${fyYear}-${String(fyYear + 1).slice(-2)}`, monthKeys: new Set(slice), orderedKeys: slice };
+    }
+  }
+  if (token.startsWith("Q2Q3_")) {
+    const fyYear = Number(token.slice(5));
+    const slice = months.filter(m => {
+      const info = getIndianFYInfo(m.minDate);
+      return info.fyStartYear === fyYear && (info.qtr === 2 || info.qtr === 3);
+    }).map(m => m.key);
+    return { label: `Q2+Q3 FY ${fyYear}-${String(fyYear + 1).slice(-2)}`, monthKeys: new Set(slice), orderedKeys: slice };
+  }
+  if (token.startsWith("H1_") || token.startsWith("H2_")) {
+    const half = token.slice(0, 2);
+    const fyYear = Number(token.slice(3));
+    const slice = months.filter(m => {
+      const info = getIndianFYInfo(m.minDate);
+      return info.fyStartYear === fyYear && info.half === half;
+    }).map(m => m.key);
+    return { label: `${half} FY ${fyYear}-${String(fyYear + 1).slice(-2)}`, monthKeys: new Set(slice), orderedKeys: slice };
+  }
+
+  const mObj = months.find(m => m.key === token);
+  if (mObj) {
+    return { label: mObj.label, monthKeys: new Set([mObj.key]), orderedKeys: [mObj.key] };
+  }
+  return { label: token, monthKeys: new Set(), orderedKeys: [] };
+}
+
+/**
+ * Dead-simple Store x Month Pivot Matrix + 3M/6M/12M Averages + Selected Store Group Average & YoY Comparison Engine.
+ */
+export function computeSimpleMasterMatrix(
+  records,
+  months,
+  { billMode = "retail", selectedStoresList = [], rangePreset = "ALL", compareA = "", compareB = "" } = {}
+) {
+  const emptyResult = {
+    allMonthsNewestFirst: [],
+    compareOptions: [],
+    storeRows: [],
+    selectedSummary: {
+      count: 0,
+      totalSalesRange: 0,
+      monthlyPerStoreAvgRange: 0,
+      avg3MPerStore: 0,
+      avg6MPerStore: 0,
+      avg12MPerStore: 0,
+      avgAllPerStore: 0,
+      uptRange: 0,
+      abvRange: 0,
+      aspRange: 0,
+      billsRange: 0,
+      qtyRange: 0,
+      byMonth: {},
+      topSalesStore: null,
+      topUptStore: null,
+      topAbvStore: null,
+      totalBulkBillsInRange: 0,
+      totalBulkSalesInRange: 0
+    },
+    compareResult: null,
+    rangeLabel: "All Months"
+  };
+
+  if (!records || records.length === 0 || !months || months.length === 0) return emptyResult;
+
+  const allKeysAsc = months.map(m => m.key);
+  const keys3M = new Set(allKeysAsc.slice(-3));
+  const keys6M = new Set(allKeysAsc.slice(-6));
+  const keys12M = new Set(allKeysAsc.slice(-12));
+
+  // Resolve rangePreset into activeRangeKeys
+  let activeRangeKeys = new Set(allKeysAsc);
+  let rangeLabel = "All Months";
+  const fyYears = Array.from(new Set(months.map(m => getIndianFYInfo(m.minDate).fyStartYear))).sort((a, b) => a - b);
+  const latestFY = fyYears[fyYears.length - 1];
+  const prevFY = fyYears.length >= 2 ? fyYears[fyYears.length - 2] : null;
+
+  if (rangePreset === "MTD") {
+    const last = months[months.length - 1];
+    activeRangeKeys = new Set([last.key]);
+    rangeLabel = `${last.label} (Till ${formatShortDate(last.maxDate)})`;
+  } else if (rangePreset === "3M") {
+    activeRangeKeys = keys3M;
+    rangeLabel = "Last 3 Months";
+  } else if (rangePreset === "6M") {
+    activeRangeKeys = keys6M;
+    rangeLabel = "Last 6 Months";
+  } else if (rangePreset === "12M") {
+    activeRangeKeys = keys12M;
+    rangeLabel = "Last 12 Months";
+  } else if (rangePreset === "CUR_FY") {
+    activeRangeKeys = new Set(months.filter(m => getIndianFYInfo(m.minDate).fyStartYear === latestFY).map(m => m.key));
+    rangeLabel = `FY ${latestFY}-${String(latestFY + 1).slice(-2)}`;
+  } else if (rangePreset === "PREV_FY" && prevFY) {
+    activeRangeKeys = new Set(months.filter(m => getIndianFYInfo(m.minDate).fyStartYear === prevFY).map(m => m.key));
+    rangeLabel = `FY ${prevFY}-${String(prevFY + 1).slice(-2)}`;
+  }
+
+  // Build single-pass per-store & per-month stats
+  const storeMap = new Map();
+  let totalBulkBillsInRange = 0;
+  let totalBulkSalesInRange = 0;
+  const bulkBillsSeen = new Set();
+
+  for (let i = 0; i < records.length; i++) {
+    const r = records[i];
+    if (activeRangeKeys.has(r.mKey) && r.isBulk) {
+      totalBulkSalesInRange += r.a;
+      if (!bulkBillsSeen.has(r.b)) {
+        bulkBillsSeen.add(r.b);
+        totalBulkBillsInRange += 1;
+      }
+    }
+
+    let sObj = storeMap.get(r.s);
+    if (!sObj) {
+      sObj = {
+        store: r.s,
+        shortName: r.s.replace(/^WM[HP]\d{3}\s*-\s*/i, ""),
+        code: r.s.split(" ")[0],
+        state: r.st,
+        byMonth: new Map(),
+        // Active mode windows
+        range: { sales: 0, qty: 0, bills: new Set(), months: new Set() },
+        w3: { sales: 0, months: new Set() },
+        w6: { sales: 0, months: new Set() },
+        w12: { sales: 0, months: new Set() },
+        wAll: { sales: 0, months: new Set() }
+      };
+      storeMap.set(r.s, sObj);
+    }
+
+    let mCell = sObj.byMonth.get(r.mKey);
+    if (!mCell) {
+      mCell = {
+        sales: 0,
+        qty: 0,
+        bills: new Set(),
+        retailSales: 0,
+        retailBills: new Set(),
+        bulkSales: 0,
+        bulkBills: new Set()
+      };
+      sObj.byMonth.set(r.mKey, mCell);
+    }
+
+    if (r.isBulk) {
+      mCell.bulkSales += r.a;
+      mCell.bulkBills.add(r.b);
+    } else {
+      mCell.retailSales += r.a;
+      mCell.retailBills.add(r.b);
+    }
+
+    // Apply billMode
+    if (billMode === "retail" && r.isBulk) continue;
+    if (billMode === "bulk" && !r.isBulk) continue;
+
+    mCell.sales += r.a;
+    mCell.qty += r.q;
+    mCell.bills.add(r.b);
+
+    sObj.wAll.sales += r.a;
+    sObj.wAll.months.add(r.mKey);
+    if (keys3M.has(r.mKey)) { sObj.w3.sales += r.a; sObj.w3.months.add(r.mKey); }
+    if (keys6M.has(r.mKey)) { sObj.w6.sales += r.a; sObj.w6.months.add(r.mKey); }
+    if (keys12M.has(r.mKey)) { sObj.w12.sales += r.a; sObj.w12.months.add(r.mKey); }
+
+    if (activeRangeKeys.has(r.mKey)) {
+      sObj.range.sales += r.a;
+      sObj.range.qty += r.q;
+      sObj.range.bills.add(r.b);
+      sObj.range.months.add(r.mKey);
+    }
+  }
+
+  const allMonthsNewestFirst = [...months].reverse().map(m => ({
+    ...m,
+    tillLabel: `Till ${formatShortDate(m.maxDate)}`
+  }));
+
+  const storeRows = Array.from(storeMap.values()).map(s => {
+    const billsCount = s.range.bills.size;
+    const monthsInRange = s.range.months.size;
+    const byMonthObj = {};
+    s.byMonth.forEach((cell, mKey) => {
+      const bCount = cell.bills.size;
+      byMonthObj[mKey] = {
+        sales: cell.sales,
+        qty: cell.qty,
+        bills: bCount,
+        abv: bCount > 0 ? cell.sales / bCount : 0,
+        upt: bCount > 0 ? cell.qty / bCount : 0,
+        asp: cell.qty > 0 ? cell.sales / cell.qty : 0,
+        retailBills: cell.retailBills.size,
+        bulkBills: cell.bulkBills.size
+      };
+    });
+
+    return {
+      store: s.store,
+      shortName: s.shortName,
+      code: s.code,
+      state: s.state,
+      salesRange: s.range.sales,
+      avgRange: monthsInRange > 0 ? s.range.sales / monthsInRange : 0,
+      monthsInRange,
+      billsRange: billsCount,
+      qtyRange: s.range.qty,
+      abvRange: billsCount > 0 ? s.range.sales / billsCount : 0,
+      uptRange: billsCount > 0 ? s.range.qty / billsCount : 0,
+      aspRange: s.range.qty > 0 ? s.range.sales / s.range.qty : 0,
+      avg3M: s.w3.months.size > 0 ? s.w3.sales / s.w3.months.size : 0,
+      avg6M: s.w6.months.size > 0 ? s.w6.sales / s.w6.months.size : 0,
+      avg12M: s.w12.months.size > 0 ? s.w12.sales / s.w12.months.size : 0,
+      avgAll: s.wAll.months.size > 0 ? s.wAll.sales / s.wAll.months.size : 0,
+      byMonth: byMonthObj
+    };
+  }).sort((a, b) => b.salesRange - a.salesRange);
+
+  // Selected stores summary (defaults to ALL stores if selectedStoresList empty)
+  const selSet = new Set(selectedStoresList && selectedStoresList.length > 0 ? selectedStoresList : storeRows.map(r => r.store));
+  const selectedRows = storeRows.filter(r => selSet.has(r.store));
+
+  const selByMonth = {};
+  allKeysAsc.forEach(mKey => {
+    let totalSales = 0;
+    let totalQty = 0;
+    let totalBills = 0;
+    let activeCount = 0;
+    selectedRows.forEach(r => {
+      const cell = r.byMonth[mKey];
+      if (cell && (cell.sales !== 0 || cell.bills > 0)) {
+        totalSales += cell.sales;
+        totalQty += cell.qty;
+        totalBills += cell.bills;
+        activeCount += 1;
+      }
+    });
+    selByMonth[mKey] = {
+      totalSales,
+      avgSales: activeCount > 0 ? totalSales / activeCount : 0,
+      activeCount,
+      bills: totalBills,
+      qty: totalQty,
+      abv: totalBills > 0 ? totalSales / totalBills : 0,
+      upt: totalBills > 0 ? totalQty / totalBills : 0
+    };
+  });
+
+  const calcWindowAvgPerStore = (keysSet) => {
+    let sumMonthlyPSA = 0;
+    let cnt = 0;
+    keysSet.forEach(mKey => {
+      const mStat = selByMonth[mKey];
+      if (mStat && mStat.activeCount > 0) {
+        sumMonthlyPSA += mStat.avgSales;
+        cnt += 1;
+      }
+    });
+    return cnt > 0 ? sumMonthlyPSA / cnt : 0;
+  };
+
+  let totalSalesRange = 0;
+  let totalBillsRange = 0;
+  let totalQtyRange = 0;
+  selectedRows.forEach(r => {
+    totalSalesRange += r.salesRange;
+    totalBillsRange += r.billsRange;
+    totalQtyRange += r.qtyRange;
+  });
+
+  const monthlyPerStoreAvgRange = calcWindowAvgPerStore(activeRangeKeys);
+  const byUptSel = [...selectedRows].filter(r => r.billsRange >= 5).sort((a, b) => b.uptRange - a.uptRange);
+  const byAbvSel = [...selectedRows].filter(r => r.billsRange >= 5).sort((a, b) => b.abvRange - a.abvRange);
+
+  // Build Compare Options dropdown items (Every month + Last 3M/6M/12M + FYs + Quarters + H1/H2/Q2+Q3)
+  const compareOptions = [];
+  allMonthsNewestFirst.forEach(m => compareOptions.push({ value: m.key, label: `Month: ${m.label}`, group: "Months" }));
+  compareOptions.push({ value: "LAST_3M", label: "Last 3 Months Avg", group: "Rolling" });
+  compareOptions.push({ value: "PREV_3M", label: "Prior 3 Months Avg", group: "Rolling" });
+  compareOptions.push({ value: "LAST_6M", label: "Last 6 Months Avg", group: "Rolling" });
+  compareOptions.push({ value: "PREV_6M", label: "Prior 6 Months Avg", group: "Rolling" });
+  compareOptions.push({ value: "LAST_12M", label: "Last 12 Months Avg", group: "Rolling" });
+  [...fyYears].reverse().forEach(y => {
+    const fyLbl = `FY ${y}-${String(y + 1).slice(-2)}`;
+    compareOptions.push({ value: `FY_${y}`, label: `Full ${fyLbl}`, group: "Financial Years & Quarters" });
+    compareOptions.push({ value: `Q1_${y}`, label: `Q1 ${fyLbl} (Apr–Jun)`, group: "Financial Years & Quarters" });
+    compareOptions.push({ value: `Q2_${y}`, label: `Q2 ${fyLbl} (Jul–Sep)`, group: "Financial Years & Quarters" });
+    compareOptions.push({ value: `Q3_${y}`, label: `Q3 ${fyLbl} (Oct–Dec)`, group: "Financial Years & Quarters" });
+    compareOptions.push({ value: `Q4_${y}`, label: `Q4 ${fyLbl} (Jan–Mar)`, group: "Financial Years & Quarters" });
+    compareOptions.push({ value: `H1_${y}`, label: `H1 ${fyLbl} (Apr–Sep)`, group: "Financial Years & Quarters" });
+    compareOptions.push({ value: `H2_${y}`, label: `H2 ${fyLbl} (Oct–Mar)`, group: "Financial Years & Quarters" });
+    compareOptions.push({ value: `Q2Q3_${y}`, label: `Q2+Q3 ${fyLbl} (Jul–Dec)`, group: "Financial Years & Quarters" });
+  });
+
+  // Compute Compare Period A vs Period B strictly for selectedStoresList
+  let compareResult = null;
+  if (compareA && compareB) {
+    const resA = resolvePeriodToken(compareA, months);
+    const resB = resolvePeriodToken(compareB, months);
+
+    const summarizeSelectedInKeys = (keysSet, label) => {
+      let totalSales = 0;
+      let totalBills = 0;
+      let totalQty = 0;
+      let sumMonthlyPSA = 0;
+      let monthsPresent = 0;
+
+      keysSet.forEach(mk => {
+        const mStat = selByMonth[mk];
+        if (mStat && mStat.activeCount > 0) {
+          totalSales += mStat.totalSales;
+          totalBills += mStat.bills;
+          totalQty += mStat.qty;
+          sumMonthlyPSA += mStat.avgSales;
+          monthsPresent += 1;
+        }
+      });
+
+      const storeTotals = selectedRows.map(r => {
+        let sSales = 0;
+        let sBills = 0;
+        let sQty = 0;
+        let sMonths = 0;
+        keysSet.forEach(mk => {
+          const c = r.byMonth[mk];
+          if (c && (c.sales !== 0 || c.bills > 0)) {
+            sSales += c.sales;
+            sBills += c.bills;
+            sQty += c.qty;
+            sMonths += 1;
+          }
+        });
+        return {
+          store: r.store,
+          shortName: r.shortName,
+          code: r.code,
+          sales: sSales,
+          monthlyAvg: sMonths > 0 ? sSales / sMonths : 0,
+          bills: sBills,
+          qty: sQty,
+          abv: sBills > 0 ? sSales / sBills : 0,
+          upt: sBills > 0 ? sQty / sBills : 0
+        };
+      });
+
+      const activeStoresCount = storeTotals.filter(s => s.sales !== 0 || s.bills > 0).length;
+
+      return {
+        label,
+        totalSales,
+        perStoreMonthlyAvg: monthsPresent > 0 ? sumMonthlyPSA / monthsPresent : 0,
+        perStorePeriodTotal: activeStoresCount > 0 ? totalSales / activeStoresCount : 0,
+        bills: totalBills,
+        qty: totalQty,
+        abv: totalBills > 0 ? totalSales / totalBills : 0,
+        upt: totalBills > 0 ? totalQty / totalBills : 0,
+        monthsCount: monthsPresent,
+        activeStoresCount,
+        storeMap: new Map(storeTotals.map(s => [s.store, s]))
+      };
+    };
+
+    const aStats = summarizeSelectedInKeys(resA.monthKeys, resA.label);
+    const bStats = summarizeSelectedInKeys(resB.monthKeys, resB.label);
+
+    const diffMonthlyAvg = bStats.perStoreMonthlyAvg - aStats.perStoreMonthlyAvg;
+    const growthPct = aStats.perStoreMonthlyAvg > 0 ? (diffMonthlyAvg / aStats.perStoreMonthlyAvg) * 100 : null;
+    const diffTotal = bStats.totalSales - aStats.totalSales;
+
+    const storeBreakdown = selectedRows.map(r => {
+      const aS = aStats.storeMap.get(r.store);
+      const bS = bStats.storeMap.get(r.store);
+      const aVal = aS ? aS.monthlyAvg : 0;
+      const bVal = bS ? bS.monthlyAvg : 0;
+      const pct = aVal > 0 ? ((bVal - aVal) / aVal) * 100 : null;
+      return {
+        store: r.store,
+        shortName: r.shortName,
+        code: r.code,
+        aSales: aS?.sales || 0,
+        aMonthlyAvg: aVal,
+        aUpt: aS?.upt || 0,
+        aAbv: aS?.abv || 0,
+        bSales: bS?.sales || 0,
+        bMonthlyAvg: bVal,
+        bUpt: bS?.upt || 0,
+        bAbv: bS?.abv || 0,
+        diffMonthlyAvg: bVal - aVal,
+        pct
+      };
+    });
+
+    compareResult = {
+      a: aStats,
+      b: bStats,
+      diffMonthlyAvg,
+      growthPct,
+      diffTotal,
+      storeBreakdown
+    };
+  }
+
+  return {
+    allMonthsNewestFirst,
+    compareOptions,
+    storeRows,
+    selectedSummary: {
+      count: selectedRows.length,
+      totalSalesRange,
+      monthlyPerStoreAvgRange,
+      avg3MPerStore: calcWindowAvgPerStore(keys3M),
+      avg6MPerStore: calcWindowAvgPerStore(keys6M),
+      avg12MPerStore: calcWindowAvgPerStore(keys12M),
+      avgAllPerStore: calcWindowAvgPerStore(new Set(allKeysAsc)),
+      uptRange: totalBillsRange > 0 ? totalQtyRange / totalBillsRange : 0,
+      abvRange: totalBillsRange > 0 ? totalSalesRange / totalBillsRange : 0,
+      aspRange: totalQtyRange > 0 ? totalSalesRange / totalQtyRange : 0,
+      billsRange: totalBillsRange,
+      qtyRange: totalQtyRange,
+      byMonth: selByMonth,
+      topSalesStore: selectedRows[0] || null,
+      topUptStore: byUptSel[0] || selectedRows[0] || null,
+      topAbvStore: byAbvSel[0] || selectedRows[0] || null,
+      totalBulkBillsInRange,
+      totalBulkSalesInRange
+    },
+    compareResult,
+    rangeLabel
+  };
+}
