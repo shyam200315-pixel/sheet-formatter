@@ -89,6 +89,10 @@ export default function StoreKPIAnalytics({ onBack = null, storeTargetsMap = nul
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [password, setPassword] = useState("");
 
+  // Primary Hub View: 'dashboard' (clean Till-Date Executive Dashboard right after unlock) | 'stats' (full filters, All Time, Single Store & modify)
+  const [hubMode, setHubMode] = useState("dashboard");
+  const [dashBillMode, setDashBillMode] = useState("retail"); // 'retail' (excl BI-) | 'total'
+
   // Raw & Indexed Data
   const [cloudRows, setCloudRows] = useState([]);
   const [localExtraRows, setLocalExtraRows] = useState([]);
@@ -145,6 +149,8 @@ export default function StoreKPIAnalytics({ onBack = null, storeTargetsMap = nul
   const handleLogin = (e) => {
     if (e) e.preventDefault();
     if (password.trim().toLowerCase() === "shyam") {
+      setHubMode("dashboard");
+      setSelectedStore("ALL");
       setIsAuthenticated(true);
       toast.success("Store KPI Hub Unlocked");
     } else {
@@ -155,6 +161,8 @@ export default function StoreKPIAnalytics({ onBack = null, storeTargetsMap = nul
   const handleLock = () => {
     setIsAuthenticated(false);
     setPassword("");
+    setHubMode("dashboard");
+    setSelectedStore("ALL");
     toast("Store KPI Hub Locked", { icon: "🔒" });
   };
 
@@ -234,7 +242,7 @@ export default function StoreKPIAnalytics({ onBack = null, storeTargetsMap = nul
     });
   }, [indexed.records, indexed.months, timeframeMode, selectedMonth, effectiveCutoff, customStart, customEnd, stateFilter, billMode, selectedStore]);
 
-  // 3. Network & Store Leaderboard KPIs
+  // 3. Network & Store Leaderboard KPIs (Stats Explorer)
   const kpiData = useMemo(() => {
     return computeNetworkAndStoreKPIs(
       filtered.modeRecords,
@@ -243,6 +251,32 @@ export default function StoreKPIAnalytics({ onBack = null, storeTargetsMap = nul
       activeTargets
     );
   }, [filtered.modeRecords, filtered.periodRecords, filtered.prevPeriodRecords, activeTargets]);
+
+  // Executive Dashboard Snapshot (Always Latest Till-Date MTD so opening view is crisp & focused)
+  const dashboardFiltered = useMemo(() => {
+    return filterSalesRecords(indexed.records, indexed.months, {
+      timeframeMode: "till_date",
+      selectedMonth: "LATEST",
+      stateFilter: "ALL",
+      billMode: dashBillMode
+    });
+  }, [indexed.records, indexed.months, dashBillMode]);
+
+  const dashboardKPI = useMemo(() => {
+    return computeNetworkAndStoreKPIs(
+      dashboardFiltered.modeRecords,
+      dashboardFiltered.periodRecords,
+      dashboardFiltered.prevPeriodRecords,
+      activeTargets
+    );
+  }, [dashboardFiltered.modeRecords, dashboardFiltered.periodRecords, dashboardFiltered.prevPeriodRecords, activeTargets]);
+
+  const dashboardMonths = useMemo(() => {
+    return computeMonthlyBreakdown(indexed.records, {
+      stateFilter: "ALL",
+      billMode: dashBillMode
+    });
+  }, [indexed.records, dashBillMode]);
 
   // 4. Month-over-Month Historical Table (for Network or Single Store)
   const monthlyBreakdown = useMemo(() => {
@@ -298,24 +332,27 @@ export default function StoreKPIAnalytics({ onBack = null, storeTargetsMap = nul
 
   // Copy WhatsApp Executive Bulletin
   const handleCopyWhatsApp = () => {
-    const { summary, storeRows } = kpiData;
+    const activeKpi = hubMode === "dashboard" ? dashboardKPI : kpiData;
+    const activeLabel = hubMode === "dashboard" ? dashboardFiltered.activePeriodLabel : filtered.activePeriodLabel;
+    const activeBill = hubMode === "dashboard" ? dashBillMode : billMode;
+    const { summary, storeRows } = activeKpi;
     if (!storeRows || storeRows.length === 0) {
       toast.error("No data to generate report.");
       return;
     }
 
     const modeBadge =
-      billMode === "retail"
+      activeBill === "retail"
         ? "RETAIL ONLY (Excl. BI- Bulk)"
-        : billMode === "bulk"
+        : activeBill === "bulk"
         ? "BULK INVOICES ONLY (BI-)"
         : "TOTAL (Retail + Bulk Combined)";
 
-    if (selectedStore !== "ALL" && singleStoreData?.storeRow) {
+    if (hubMode === "stats" && selectedStore !== "ALL" && singleStoreData?.storeRow) {
       const s = singleStoreData.storeRow;
       const lines = [
         `📊 *STORE KPI SCORECARD — ${s.store}*`,
-        `📅 Period: ${filtered.activePeriodLabel} | Mode: ${modeBadge}`,
+        `📅 Period: ${activeLabel} | Mode: ${modeBadge}`,
         `━━━━━━━━━━━━━━━━━━━━━━`,
         `💰 *Total Sales:* ${formatCurrency(s.totalSales)} (Rank #${s.rankSales}/${summary.activeStoreCount})`,
         `📈 *Daily Avg Sale:* ${formatCurrency(s.dailyAvgSale)}/day (${s.activeDays} active days)`,
@@ -342,7 +379,7 @@ export default function StoreKPIAnalytics({ onBack = null, storeTargetsMap = nul
 
     const lines = [
       `📊 *STOVEKRAFT STORE KPI INTELLIGENCE*`,
-      `📅 *Period:* ${filtered.activePeriodLabel}`,
+      `📅 *Period:* ${activeLabel}`,
       `⚙️ *Mode:* ${modeBadge}`,
       `━━━━━━━━━━━━━━━━━━━━━━`,
       `💰 *Total Revenue:* ${formatLakhs(summary.totalSales)} (${summary.activeStoreCount} Stores)`,
@@ -530,6 +567,8 @@ export default function StoreKPIAnalytics({ onBack = null, storeTargetsMap = nul
                 const val = e.target.value;
                 setPassword(val);
                 if (val.trim().toLowerCase() === "shyam") {
+                  setHubMode("dashboard");
+                  setSelectedStore("ALL");
                   setIsAuthenticated(true);
                   toast.success("Store KPI Hub Unlocked");
                 }
@@ -617,11 +656,49 @@ export default function StoreKPIAnalytics({ onBack = null, storeTargetsMap = nul
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <label className="cursor-pointer px-3 py-2 text-xs font-medium bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 rounded-xl flex items-center gap-1.5 transition-colors">
-              <Upload size={14} />
-              <span>Analyze Excel</span>
-              <input type="file" accept=".xlsx,.xls,.csv" className="hidden" onChange={handleLocalExcelUpload} />
-            </label>
+            {/* Primary View Toggle: Executive Dashboard (Default) vs Detailed Stats Explorer */}
+            <div className="flex bg-slate-100 dark:bg-slate-800 p-1 rounded-xl gap-1 border border-slate-200/70 dark:border-slate-700/70">
+              <button
+                onClick={() => setHubMode("dashboard")}
+                className={`px-3 py-1.5 text-xs font-bold rounded-lg transition-all cursor-pointer flex items-center gap-1.5 ${
+                  hubMode === "dashboard"
+                    ? "bg-white dark:bg-slate-700 text-blue-600 dark:text-blue-400 shadow-sm"
+                    : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
+                }`}
+              >
+                <Store size={13} />
+                <span>Dashboard</span>
+              </button>
+              <button
+                onClick={() => setHubMode("stats")}
+                className={`px-3 py-1.5 text-xs font-bold rounded-lg transition-all cursor-pointer flex items-center gap-1.5 ${
+                  hubMode === "stats"
+                    ? "bg-blue-600 text-white shadow-sm"
+                    : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
+                }`}
+              >
+                <BarChart3 size={13} />
+                <span>Stats & Modify</span>
+              </button>
+            </div>
+
+            {hubMode === "stats" && (
+              <>
+                <label className="cursor-pointer px-3 py-2 text-xs font-medium bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 rounded-xl flex items-center gap-1.5 transition-colors">
+                  <Upload size={14} />
+                  <span>Analyze Excel</span>
+                  <input type="file" accept=".xlsx,.xls,.csv" className="hidden" onChange={handleLocalExcelUpload} />
+                </label>
+
+                <button
+                  onClick={handleExportExcel}
+                  className="px-3 py-2 text-xs font-medium bg-blue-600 hover:bg-blue-700 text-white rounded-xl flex items-center gap-1.5 shadow-sm transition-colors cursor-pointer"
+                >
+                  <Download size={14} />
+                  <span>Export Excel</span>
+                </button>
+              </>
+            )}
 
             <button
               onClick={() => fetchData(true)}
@@ -641,14 +718,6 @@ export default function StoreKPIAnalytics({ onBack = null, storeTargetsMap = nul
             </button>
 
             <button
-              onClick={handleExportExcel}
-              className="px-3 py-2 text-xs font-medium bg-blue-600 hover:bg-blue-700 text-white rounded-xl flex items-center gap-1.5 shadow-sm transition-colors cursor-pointer"
-            >
-              <Download size={14} />
-              <span>Export Excel</span>
-            </button>
-
-            <button
               onClick={handleLock}
               title="Lock Store KPI Hub"
               className="p-2 text-slate-500 hover:text-rose-600 bg-slate-100 hover:bg-rose-50 dark:bg-slate-800 dark:hover:bg-rose-900/30 rounded-xl transition-colors cursor-pointer"
@@ -658,7 +727,9 @@ export default function StoreKPIAnalytics({ onBack = null, storeTargetsMap = nul
           </div>
         </div>
 
-        {/* CONTROL BAR: Store Selector | Timeframe | Bill Series Toggle (BI- filter) | State */}
+        {/* CONTROL BAR (Shown only in Stats & Modify Mode) */}
+        {hubMode === "stats" && (
+        <>
         <div className="mt-5 pt-4 border-t border-slate-200/70 dark:border-slate-700/70 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-12 gap-3 items-end">
           {/* 1. Store Scope Selector (All Stores vs Single Store Deep Dive) */}
           <div className="xl:col-span-3">
@@ -843,6 +914,8 @@ export default function StoreKPIAnalytics({ onBack = null, storeTargetsMap = nul
             </span>
           )}
         </div>
+        </>
+        )}
       </div>
 
       {/* NO DATA STATE */}
@@ -853,9 +926,37 @@ export default function StoreKPIAnalytics({ onBack = null, storeTargetsMap = nul
           </div>
           <h3 className="text-xl font-bold text-slate-800 dark:text-white">No Sales Data Found</h3>
           <p className="text-sm text-slate-500 dark:text-slate-400 max-w-md mx-auto">
-            Your Historical Cloud DB appears empty or still syncing. You can also click <strong>"Analyze Excel"</strong> above to inspect any sales sheet immediately!
+            Your Historical Cloud DB appears empty or still syncing. You can also click <strong>"Analyze Excel"</strong> in Stats to inspect any sales sheet immediately!
           </p>
         </div>
+      ) : hubMode === "dashboard" ? (
+        /* ========================================================================= */
+        /* EXECUTIVE DASHBOARD LANDING VIEW (Opens Right After Password Unlock)      */
+        /* ========================================================================= */
+        <ExecutiveDashboardView
+          kpi={dashboardKPI}
+          periodLabel={dashboardFiltered.activePeriodLabel}
+          months={dashboardMonths}
+          billMode={dashBillMode}
+          onChangeBillMode={setDashBillMode}
+          onOpenStats={() => {
+            setSelectedStore("ALL");
+            setHubMode("stats");
+          }}
+          onSelectStore={(storeName) => {
+            setSelectedStore(storeName);
+            setBillMode(dashBillMode);
+            setTimeframeMode("till_date");
+            setHubMode("stats");
+          }}
+          onSelectMonth={(mKey) => {
+            setSelectedStore("ALL");
+            setTimeframeMode("monthly");
+            setSelectedMonth(mKey);
+            setActiveSubTab("overview");
+            setHubMode("stats");
+          }}
+        />
       ) : selectedStore !== "ALL" && singleStoreData ? (
         /* ========================================================================= */
         /* SINGLE STORE DEEP DIVE VIEW                                               */
@@ -1856,6 +1957,304 @@ function SingleStoreView({ storeName, data, periodLabel, billMode, onBackToAll, 
             </div>
           )}
         </>
+      )}
+    </div>
+  );
+}
+
+/* ========================================================================= */
+/* EXECUTIVE DASHBOARD VIEW (Clean Till-Date Landing Screen After Unlock)    */
+/* ========================================================================= */
+function ExecutiveDashboardView({
+  kpi,
+  periodLabel,
+  months,
+  billMode,
+  onChangeBillMode,
+  onOpenStats,
+  onSelectStore,
+  onSelectMonth
+}) {
+  const { summary, storeRows } = kpi;
+  const topSales = [...storeRows].sort((a, b) => b.totalSales - a.totalSales).slice(0, 5);
+  const topUPT = [...storeRows].sort((a, b) => b.upt - a.upt).slice(0, 5);
+  const topABV = [...storeRows].sort((a, b) => b.abv - a.abv).slice(0, 5);
+  const recentMonths = [...months].reverse().slice(0, 4);
+
+  return (
+    <div className="space-y-6">
+      {/* Top Spotlight Banner + Quick Retail/Total Pill + Open Detailed Stats CTA */}
+      <div className="bg-gradient-to-r from-blue-600 via-indigo-600 to-violet-600 text-white rounded-3xl p-5 sm:p-6 shadow-md flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div>
+          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/15 text-[11px] font-bold uppercase tracking-wider mb-2">
+            <span>⚡ Live Executive Dashboard • Till Date</span>
+            <span>({periodLabel || "Latest Period"})</span>
+          </div>
+          <h2 className="text-xl sm:text-2xl font-bold">
+            Top Performing Stores & Network Overview
+          </h2>
+          <p className="text-xs sm:text-sm text-blue-100 mt-1">
+            {summary.minDate && summary.maxDate
+              ? `Data Span: ${formatFullDate(summary.minDate)} – ${formatFullDate(summary.maxDate)} (${summary.daysActive} active days)`
+              : "Live store summary"}
+            {" "}•{" "}
+            {billMode === "retail"
+              ? `Pure Retail (Excluded ${summary.totalPeriodBulkBills} BI- bulk bills)`
+              : `Total Combined (${summary.totalPeriodRetailBills} Retail + ${summary.totalPeriodBulkBills} BI- Bulk)`}
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2.5">
+          {/* Quick Retail vs Total Switch */}
+          <div className="flex bg-white/15 backdrop-blur-md p-1 rounded-xl gap-1">
+            <button
+              onClick={() => onChangeBillMode("retail")}
+              className={`px-3 py-1.5 text-xs font-bold rounded-lg transition-all cursor-pointer ${
+                billMode === "retail" ? "bg-white text-blue-700 shadow-sm" : "text-blue-100 hover:text-white"
+              }`}
+            >
+              🛍️ Retail (No BI-)
+            </button>
+            <button
+              onClick={() => onChangeBillMode("total")}
+              className={`px-3 py-1.5 text-xs font-bold rounded-lg transition-all cursor-pointer ${
+                billMode === "total" ? "bg-white text-blue-700 shadow-sm" : "text-blue-100 hover:text-white"
+              }`}
+            >
+              🌐 Total (All)
+            </button>
+          </div>
+
+          <button
+            onClick={onOpenStats}
+            className="px-4 py-2.5 bg-white text-blue-700 hover:bg-blue-50 font-bold text-xs sm:text-sm rounded-xl shadow-md flex items-center gap-2 transition-all cursor-pointer"
+          >
+            <BarChart3 size={16} />
+            <span>View Full Stats & Filters</span>
+          </button>
+        </div>
+      </div>
+
+      {/* 5 TILL-DATE HERO CARDS */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+        <div className="bg-white/80 dark:bg-slate-900/75 backdrop-blur-xl rounded-2xl p-4 border border-white/80 dark:border-white/10 shadow-sm">
+          <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
+            <span>TILL-DATE REVENUE</span>
+            <IndianRupee size={15} className="text-blue-600" />
+          </div>
+          <div className="text-2xl font-bold text-slate-900 dark:text-white mt-2">{formatLakhs(summary.totalSales)}</div>
+          <div className="flex items-center justify-between mt-1.5 text-[11px]">
+            <span className="text-slate-500">{formatCurrency(summary.totalSales)}</span>
+            {summary.salesGrowthPct !== null && (
+              <span className={`font-bold ${summary.salesGrowthPct >= 0 ? "text-emerald-600" : "text-rose-600"}`}>
+                {summary.salesGrowthPct >= 0 ? "+" : ""}{summary.salesGrowthPct.toFixed(1)}%
+              </span>
+            )}
+          </div>
+          {summary.minDate && summary.maxDate && (
+            <div className="mt-2 pt-1.5 border-t border-slate-100 dark:border-slate-800 text-[10px] font-medium text-blue-600 truncate">
+              📅 {formatFullDate(summary.minDate)} – {formatFullDate(summary.maxDate)} ({summary.daysActive}d)
+            </div>
+          )}
+        </div>
+
+        <div className="bg-gradient-to-br from-blue-600 to-indigo-700 text-white rounded-2xl p-4 shadow-md">
+          <div className="flex items-center justify-between text-xs font-semibold text-blue-100">
+            <span>PER STORE AVERAGE</span>
+            <Store size={15} />
+          </div>
+          <div className="text-2xl font-bold mt-2">{formatLakhs(summary.perStoreAverage)}</div>
+          <div className="mt-2 text-[11px] text-blue-100 flex justify-between">
+            <span>MH: <strong>{formatLakhs(summary.mh.perStoreAverage)}</strong></span>
+            <span>MP: <strong>{formatLakhs(summary.mp.perStoreAverage)}</strong></span>
+          </div>
+        </div>
+
+        <div className="bg-white/80 dark:bg-slate-900/75 backdrop-blur-xl rounded-2xl p-4 border border-white/80 dark:border-white/10 shadow-sm">
+          <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
+            <span>NETWORK UPT</span>
+            <ShoppingBag size={15} className="text-emerald-600" />
+          </div>
+          <div className="text-2xl font-bold text-emerald-600 mt-2">
+            {summary.networkUPT.toFixed(2)}
+            <span className="text-xs font-normal text-slate-400 ml-1">units/bill</span>
+          </div>
+          <div className="mt-2 text-[11px] text-slate-500 truncate">
+            🥇 #1: <strong>{summary.uptChampion ? `${summary.uptChampion.shortName} (${summary.uptChampion.upt.toFixed(2)})` : "-"}</strong>
+          </div>
+        </div>
+
+        <div className="bg-white/80 dark:bg-slate-900/75 backdrop-blur-xl rounded-2xl p-4 border border-white/80 dark:border-white/10 shadow-sm">
+          <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
+            <span>NETWORK ABV</span>
+            <Receipt size={15} className="text-violet-600" />
+          </div>
+          <div className="text-2xl font-bold text-violet-600 mt-2">{formatCurrency(summary.networkABV)}</div>
+          <div className="mt-2 text-[11px] text-slate-500 truncate">
+            💎 #1: <strong>{summary.abvChampion ? `${summary.abvChampion.shortName} (${formatCurrency(summary.abvChampion.abv)})` : "-"}</strong>
+          </div>
+        </div>
+
+        <div className="bg-white/80 dark:bg-slate-900/75 backdrop-blur-xl rounded-2xl p-4 border border-white/80 dark:border-white/10 shadow-sm">
+          <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
+            <span>BILLS & ASP</span>
+            <Package size={15} className="text-amber-600" />
+          </div>
+          <div className="text-2xl font-bold text-slate-900 dark:text-white mt-2">
+            {summary.totalBills.toLocaleString()}
+            <span className="text-xs font-normal text-slate-400 ml-1">bills</span>
+          </div>
+          <div className="mt-2 text-[11px] text-slate-500 flex justify-between">
+            <span>Qty: <strong>{summary.totalQty.toLocaleString()}</strong></span>
+            <span>ASP: <strong>{formatCurrency(summary.networkASP)}</strong></span>
+          </div>
+        </div>
+      </div>
+
+      {/* 3 TOP STORES PODIUMS (SALES WISE | UPT WISE | ABV WISE) */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+        {/* Top 5 Sales Wise */}
+        <div className="bg-white/80 dark:bg-slate-900/75 backdrop-blur-xl rounded-2xl p-5 border border-blue-200/70 dark:border-blue-900/50 shadow-sm">
+          <div className="flex items-center justify-between mb-3">
+            <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+              <span className="p-1.5 rounded-lg bg-blue-100 text-blue-600"><TrendingUp size={15} /></span>
+              Top Stores (Sales Wise)
+            </h3>
+            <span className="text-[11px] text-slate-400">Till Date</span>
+          </div>
+          <div className="space-y-2">
+            {topSales.map((s, idx) => (
+              <div
+                key={s.store}
+                onClick={() => onSelectStore(s.store)}
+                className="flex items-center justify-between p-2.5 rounded-xl bg-slate-50/80 dark:bg-slate-800/70 hover:bg-blue-50 dark:hover:bg-blue-950/30 cursor-pointer transition-colors"
+              >
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <span className="text-sm font-bold w-5 text-center">{idx === 0 ? "🥇" : idx === 1 ? "🥈" : idx === 2 ? "🥉" : `#${idx + 1}`}</span>
+                  <div className="min-w-0">
+                    <div className="text-xs font-bold text-slate-900 dark:text-white truncate">{s.shortName}</div>
+                    <div className="text-[10px] text-slate-500">{s.code} • {s.uniqueBills} bills • UPT {s.upt.toFixed(2)}</div>
+                  </div>
+                </div>
+                <div className="text-right shrink-0">
+                  <div className="text-sm font-bold text-blue-600 dark:text-blue-400">{formatLakhs(s.totalSales)}</div>
+                  <div className="text-[10px] text-emerald-600 font-semibold">+{s.vsPerStoreAvgPct.toFixed(0)}% vs avg</div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* Top 5 UPT Wise */}
+        <div className="bg-white/80 dark:bg-slate-900/75 backdrop-blur-xl rounded-2xl p-5 border border-emerald-200/70 dark:border-emerald-900/50 shadow-sm">
+          <div className="flex items-center justify-between mb-3">
+            <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+              <span className="p-1.5 rounded-lg bg-emerald-100 text-emerald-600"><ShoppingBag size={15} /></span>
+              Top Stores (UPT Wise)
+            </h3>
+            <span className="text-[11px] text-slate-400">Net Avg: {summary.networkUPT.toFixed(2)}</span>
+          </div>
+          <div className="space-y-2">
+            {topUPT.map((s, idx) => (
+              <div
+                key={s.store}
+                onClick={() => onSelectStore(s.store)}
+                className="flex items-center justify-between p-2.5 rounded-xl bg-slate-50/80 dark:bg-slate-800/70 hover:bg-emerald-50 dark:hover:bg-emerald-950/30 cursor-pointer transition-colors"
+              >
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <span className="text-sm font-bold w-5 text-center">{idx === 0 ? "🥇" : idx === 1 ? "🥈" : idx === 2 ? "🥉" : `#${idx + 1}`}</span>
+                  <div className="min-w-0">
+                    <div className="text-xs font-bold text-slate-900 dark:text-white truncate">{s.shortName}</div>
+                    <div className="text-[10px] text-slate-500">{s.code} • {s.totalQty} units / {s.uniqueBills} bills</div>
+                  </div>
+                </div>
+                <div className="text-right shrink-0">
+                  <div className="text-sm font-bold text-emerald-600 dark:text-emerald-400">{s.upt.toFixed(2)}</div>
+                  <div className="text-[10px] text-slate-400">ABV {formatCurrency(s.abv)}</div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* Top 5 ABV Wise */}
+        <div className="bg-white/80 dark:bg-slate-900/75 backdrop-blur-xl rounded-2xl p-5 border border-violet-200/70 dark:border-violet-900/50 shadow-sm">
+          <div className="flex items-center justify-between mb-3">
+            <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+              <span className="p-1.5 rounded-lg bg-violet-100 text-violet-600"><Award size={15} /></span>
+              Top Stores (ABV Wise)
+            </h3>
+            <span className="text-[11px] text-slate-400">Net Avg: {formatCurrency(summary.networkABV)}</span>
+          </div>
+          <div className="space-y-2">
+            {topABV.map((s, idx) => (
+              <div
+                key={s.store}
+                onClick={() => onSelectStore(s.store)}
+                className="flex items-center justify-between p-2.5 rounded-xl bg-slate-50/80 dark:bg-slate-800/70 hover:bg-violet-50 dark:hover:bg-violet-950/30 cursor-pointer transition-colors"
+              >
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <span className="text-sm font-bold w-5 text-center">{idx === 0 ? "🥇" : idx === 1 ? "🥈" : idx === 2 ? "🥉" : `#${idx + 1}`}</span>
+                  <div className="min-w-0">
+                    <div className="text-xs font-bold text-slate-900 dark:text-white truncate">{s.shortName}</div>
+                    <div className="text-[10px] text-slate-500">{s.code} • {s.uniqueBills} bills • {formatLakhs(s.totalSales)}</div>
+                  </div>
+                </div>
+                <div className="text-right shrink-0">
+                  <div className="text-sm font-bold text-violet-600 dark:text-violet-400">{formatCurrency(s.abv)}</div>
+                  <div className="text-[10px] text-slate-400">UPT {s.upt.toFixed(2)}</div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {/* RECENT MONTHS PER STORE AVERAGE QUICK SNAPSHOT */}
+      {recentMonths.length > 0 && (
+        <div className="bg-white/80 dark:bg-slate-900/75 backdrop-blur-xl rounded-2xl p-5 border border-white/80 dark:border-white/10 shadow-sm">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4">
+            <div>
+              <h3 className="text-base font-bold text-slate-900 dark:text-white">
+                Recent Months — Per Store Average & Leaders Snapshot
+              </h3>
+              <p className="text-xs text-slate-500">Click any month card or "View Full Stats" to inspect complete monthly & all-time tables</p>
+            </div>
+            <button
+              onClick={onOpenStats}
+              className="text-xs font-bold text-blue-600 hover:text-blue-700 hover:underline cursor-pointer shrink-0"
+            >
+              Open Complete Stats & Filters →
+            </button>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            {recentMonths.map(m => (
+              <div
+                key={m.mKey}
+                onClick={() => onSelectMonth(m.mKey)}
+                className="p-3.5 rounded-2xl bg-slate-50/90 dark:bg-slate-800/70 border border-slate-200/70 dark:border-slate-700/70 hover:border-blue-400 cursor-pointer transition-all"
+              >
+                <div className="flex items-center justify-between mb-1">
+                  <span className="text-sm font-bold text-slate-900 dark:text-white">{m.mLabel}</span>
+                  <span className="text-[10px] px-2 py-0.5 rounded-full bg-blue-100 text-blue-700 font-semibold">{m.tillLabel}</span>
+                </div>
+                <div className="text-lg font-bold text-blue-600 dark:text-blue-400">
+                  {formatLakhs(m.perStoreAverage)} <span className="text-[11px] font-normal text-slate-500">/ store</span>
+                </div>
+                <div className="mt-2 pt-2 border-t border-slate-200/60 dark:border-slate-700/60 space-y-1 text-[11px] text-slate-600 dark:text-slate-300">
+                  <div className="flex justify-between">
+                    <span>🥇 UPT:</span>
+                    <strong className="truncate ml-2">{m.topUptStore ? `${m.topUptStore.shortName} (${m.topUptStore.upt.toFixed(2)})` : "-"}</strong>
+                  </div>
+                  <div className="flex justify-between">
+                    <span>💎 ABV:</span>
+                    <strong className="truncate ml-2">{m.topAbvStore ? `${m.topAbvStore.shortName} (${formatCurrency(m.topAbvStore.abv)})` : "-"}</strong>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
       )}
     </div>
   );
