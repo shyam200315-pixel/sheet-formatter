@@ -1376,3 +1376,156 @@ export function computeQuarterlyFYAnalysis(
     judgments
   };
 }
+
+/**
+ * Compute Store-to-Store (multi-store side-by-side) AND Group A vs Group B (e.g. 4 stores vs 4 stores) comparison.
+ */
+export function computeStoreComparison(
+  modeRecords,
+  periodRecordsAllBills,
+  allRecords,
+  { individualStores = [], groupAStores = [], groupBStores = [], billMode = "retail" } = {}
+) {
+  const indSet = new Set(individualStores);
+  const groupASet = new Set(groupAStores);
+  const groupBSet = new Set(groupBStores);
+
+  // 1. Individual Store-to-Store breakdown in current period
+  const indMap = new Map();
+  individualStores.forEach(st => {
+    indMap.set(st, {
+      store: st,
+      shortName: st.replace(/^WM[HP]\d{3}\s*-\s*/i, ""),
+      code: st.split(" ")[0],
+      state: getStoreState(st),
+      sales: 0,
+      qty: 0,
+      bills: new Set(),
+      days: new Set(),
+      months: new Set(),
+      retailSales: 0,
+      retailBills: new Set(),
+      bulkSales: 0,
+      bulkBills: new Set()
+    });
+  });
+
+  for (let i = 0; i < periodRecordsAllBills.length; i++) {
+    const r = periodRecordsAllBills[i];
+    const b = indMap.get(r.s);
+    if (!b) continue;
+    if (r.isBulk) {
+      b.bulkSales += r.a;
+      b.bulkBills.add(r.b);
+    } else {
+      b.retailSales += r.a;
+      b.retailBills.add(r.b);
+    }
+  }
+
+  for (let i = 0; i < modeRecords.length; i++) {
+    const r = modeRecords[i];
+    const b = indMap.get(r.s);
+    if (!b) continue;
+    b.sales += r.a;
+    b.qty += r.q;
+    b.bills.add(r.b);
+    b.days.add(r.dKey);
+    b.months.add(r.mKey);
+  }
+
+  const individualCards = Array.from(indMap.values()).map(b => {
+    const billsCount = b.bills.size;
+    const daysCount = b.days.size;
+    const monthsCount = b.months.size;
+    return {
+      store: b.store,
+      shortName: b.shortName,
+      code: b.code,
+      state: b.state,
+      sales: b.sales,
+      qty: b.qty,
+      bills: billsCount,
+      activeDays: daysCount,
+      monthsCount,
+      monthlyAvg: monthsCount > 0 ? b.sales / monthsCount : 0,
+      dailyAvg: daysCount > 0 ? b.sales / daysCount : 0,
+      abv: billsCount > 0 ? b.sales / billsCount : 0,
+      upt: billsCount > 0 ? b.qty / billsCount : 0,
+      asp: b.qty > 0 ? b.sales / b.qty : 0,
+      retailSales: b.retailSales,
+      retailBills: b.retailBills.size,
+      bulkSales: b.bulkSales,
+      bulkBills: b.bulkBills.size
+    };
+  });
+
+  // 2. Group A vs Group B in current period
+  const groupARecords = [];
+  const groupBRecords = [];
+  for (let i = 0; i < modeRecords.length; i++) {
+    const r = modeRecords[i];
+    if (groupASet.has(r.s)) groupARecords.push(r);
+    if (groupBSet.has(r.s)) groupBRecords.push(r);
+  }
+  const groupASummary = summarizeBucketRecords(groupARecords, "ALL");
+  const groupBSummary = summarizeBucketRecords(groupBRecords, "ALL");
+
+  // 3. Monthly Trends across ALL loaded months for Individual Stores & Groups
+  const monthTrendMap = new Map();
+  for (let i = 0; i < allRecords.length; i++) {
+    const r = allRecords[i];
+    if (billMode === "retail" && r.isBulk) continue;
+    if (billMode === "bulk" && !r.isBulk) continue;
+
+    const inInd = indSet.has(r.s);
+    const inA = groupASet.has(r.s);
+    const inB = groupBSet.has(r.s);
+    if (!inInd && !inA && !inB) continue;
+
+    let mEntry = monthTrendMap.get(r.mKey);
+    if (!mEntry) {
+      mEntry = {
+        mKey: r.mKey,
+        mLabel: r.mLabel,
+        indSales: {},
+        groupASales: 0,
+        groupAStores: new Set(),
+        groupBSales: 0,
+        groupBStores: new Set()
+      };
+      monthTrendMap.set(r.mKey, mEntry);
+    }
+    if (inInd) {
+      const code = r.s.split(" ")[0];
+      mEntry.indSales[code] = (mEntry.indSales[code] || 0) + r.a;
+    }
+    if (inA) {
+      mEntry.groupASales += r.a;
+      mEntry.groupAStores.add(r.s);
+    }
+    if (inB) {
+      mEntry.groupBSales += r.a;
+      mEntry.groupBStores.add(r.s);
+    }
+  }
+
+  const monthlySeries = Array.from(monthTrendMap.values())
+    .sort((a, b) => a.mKey.localeCompare(b.mKey))
+    .map(m => ({
+      mKey: m.mKey,
+      mLabel: m.mLabel,
+      ...m.indSales,
+      groupASales: Math.round(m.groupASales),
+      groupBSales: Math.round(m.groupBSales),
+      groupAPerStore: m.groupAStores.size > 0 ? Math.round(m.groupASales / m.groupAStores.size) : 0,
+      groupBPerStore: m.groupBStores.size > 0 ? Math.round(m.groupBSales / m.groupBStores.size) : 0
+    }));
+
+  return {
+    individualCards,
+    groupASummary,
+    groupBSummary,
+    monthlySeries
+  };
+}

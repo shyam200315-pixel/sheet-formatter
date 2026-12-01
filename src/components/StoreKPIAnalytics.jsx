@@ -57,6 +57,7 @@ import {
   computeMonthlyBreakdown,
   computeSingleStoreDeepDive,
   computeQuarterlyFYAnalysis,
+  computeStoreComparison,
   toDateInputStr,
   formatFullDate
 } from "../utils/kpiAnalyticsProcessor";
@@ -113,9 +114,13 @@ export default function StoreKPIAnalytics({ onBack = null, storeTargetsMap = nul
   const [billMode, setBillMode] = useState("retail"); // "retail" (excl BI-) | "total" | "bulk" (BI- only)
 
   // Sub-views & Table Sorting
-  const [activeSubTab, setActiveSubTab] = useState("overview"); // "overview" | "monthly" | "quarterly" | "matrix"
+  const [activeSubTab, setActiveSubTab] = useState("overview"); // "overview" | "monthly" | "quarterly" | "compare" | "matrix"
   const [customSelectedFY, setCustomSelectedFY] = useState("LATEST");
   const [customQuarters, setCustomQuarters] = useState([2, 3]); // Q2+Q3 default combo
+  const [compareMode, setCompareMode] = useState("stores"); // "stores" (1v1 / multi) | "groups" (4v4 battle)
+  const [compareIndStores, setCompareIndStores] = useState([]);
+  const [compareGroupA, setCompareGroupA] = useState([]);
+  const [compareGroupB, setCompareGroupB] = useState([]);
   const [sortConfig, setSortConfig] = useState({ key: "totalSales", dir: "desc" });
   const [storeSearch, setStoreSearch] = useState("");
   const [copiedWhatsApp, setCopiedWhatsApp] = useState(false);
@@ -318,6 +323,27 @@ export default function StoreKPIAnalytics({ onBack = null, storeTargetsMap = nul
       customQuarters
     });
   }, [indexed.records, stateFilter, billMode, selectedStore, customSelectedFY, customQuarters]);
+
+  // Seed default Store-to-Store & 4v4 Group Battle lists once indexed
+  useEffect(() => {
+    if (indexed.stores.length > 0 && compareIndStores.length === 0) {
+      const sorted = [...kpiData.storeRows].sort((a, b) => b.totalSales - a.totalSales).map(s => s.store);
+      const list = sorted.length >= 4 ? sorted : indexed.stores;
+      setCompareIndStores(list.slice(0, Math.min(2, list.length)));
+      setCompareGroupA(list.slice(0, Math.min(4, list.length)));
+      setCompareGroupB(list.slice(4, Math.min(8, list.length)));
+    }
+  }, [indexed.stores, kpiData.storeRows, compareIndStores.length]);
+
+  // 7. Store-to-Store & Group-vs-Group Comparison Data
+  const comparisonData = useMemo(() => {
+    return computeStoreComparison(filtered.modeRecords, filtered.periodRecords, indexed.records, {
+      individualStores: compareIndStores,
+      groupAStores: compareGroupA,
+      groupBStores: compareGroupB,
+      billMode
+    });
+  }, [filtered.modeRecords, filtered.periodRecords, indexed.records, compareIndStores, compareGroupA, compareGroupB, billMode]);
 
   // Sorted & searched store rows for Leaderboard table
   const displayedStoreRows = useMemo(() => {
@@ -975,6 +1001,11 @@ export default function StoreKPIAnalytics({ onBack = null, storeTargetsMap = nul
             setActiveSubTab("quarterly");
             setHubMode("stats");
           }}
+          onOpenCompare={() => {
+            setSelectedStore("ALL");
+            setActiveSubTab("compare");
+            setHubMode("stats");
+          }}
         />
       ) : selectedStore !== "ALL" && singleStoreData ? (
         /* ========================================================================= */
@@ -1097,6 +1128,7 @@ export default function StoreKPIAnalytics({ onBack = null, storeTargetsMap = nul
               { id: "overview", label: "🏆 Champions & Store Leaderboard" },
               { id: "monthly", label: "📆 Month-by-Month Per Store Avg" },
               { id: "quarterly", label: "📅 Quarter, Half-Year & FY Judgment" },
+              { id: "compare", label: "⚖️ Store vs Store / Group Battle" },
               { id: "matrix", label: "🎯 UPT vs ABV Quadrant & Charts" }
             ].map(tab => (
               <button
@@ -1535,6 +1567,27 @@ export default function StoreKPIAnalytics({ onBack = null, storeTargetsMap = nul
               setCustomSelectedFY={setCustomSelectedFY}
               customQuarters={customQuarters}
               setCustomQuarters={setCustomQuarters}
+              onSelectStore={(st) => setSelectedStore(st)}
+            />
+          )}
+
+          {/* ===================================================================== */}
+          {/* SUB-TAB 2.7: STORE VS STORE (1v1) & GROUP VS GROUP (4v4) BATTLE       */}
+          {/* ===================================================================== */}
+          {activeSubTab === "compare" && (
+            <StoreComparisonView
+              allStores={indexed.stores}
+              compareMode={compareMode}
+              setCompareMode={setCompareMode}
+              indStores={compareIndStores}
+              setIndStores={setCompareIndStores}
+              groupA={compareGroupA}
+              setGroupA={setCompareGroupA}
+              groupB={compareGroupB}
+              setGroupB={setCompareGroupB}
+              comparisonData={comparisonData}
+              periodLabel={filtered.activePeriodLabel}
+              billMode={billMode}
               onSelectStore={(st) => setSelectedStore(st)}
             />
           )}
@@ -2059,7 +2112,8 @@ function ExecutiveDashboardView({
   onOpenStats,
   onSelectStore,
   onSelectMonth,
-  onOpenQuarterFY
+  onOpenQuarterFY,
+  onOpenCompare
 }) {
   const { summary, storeRows } = kpi;
   const topSales = [...storeRows].sort((a, b) => b.totalSales - a.totalSales).slice(0, 5);
@@ -2117,6 +2171,14 @@ function ExecutiveDashboardView({
           >
             <Calendar size={15} />
             <span>Quarter & FY Avg</span>
+          </button>
+
+          <button
+            onClick={onOpenCompare}
+            className="px-4 py-2.5 bg-indigo-900/50 hover:bg-indigo-900/70 text-white border border-white/25 font-bold text-xs sm:text-sm rounded-xl shadow-md flex items-center gap-2 transition-all cursor-pointer"
+          >
+            <ArrowUpDown size={15} />
+            <span>Compare Stores</span>
           </button>
 
           <button
@@ -2823,6 +2885,468 @@ function QuarterlyFYView({
             </table>
           </div>
         </div>
+      )}
+    </div>
+  );
+}
+
+/* ========================================================================= */
+/* STORE VS STORE (1v1 / MULTI) & GROUP VS GROUP (4v4) BATTLE VIEW           */
+/* ========================================================================= */
+const COMPARE_COLORS = ["#2563eb", "#10b981", "#8b5cf6", "#f59e0b", "#ec4899", "#06b6d4"];
+
+function StoreComparisonView({
+  allStores,
+  compareMode,
+  setCompareMode,
+  indStores,
+  setIndStores,
+  groupA,
+  setGroupA,
+  groupB,
+  setGroupB,
+  comparisonData,
+  periodLabel,
+  billMode,
+  onSelectStore
+}) {
+  const { individualCards, groupASummary, groupBSummary, monthlySeries } = comparisonData;
+
+  const toggleIndStore = (st) => {
+    setIndStores(prev => {
+      if (prev.includes(st)) {
+        return prev.length > 1 ? prev.filter(x => x !== st) : prev;
+      }
+      if (prev.length >= 6) {
+        toast.error("Maximum 6 stores can be compared side-by-side.");
+        return prev;
+      }
+      return [...prev, st];
+    });
+  };
+
+  const toggleGroupStore = (groupSetter, st) => {
+    groupSetter(prev => (prev.includes(st) ? prev.filter(x => x !== st) : [...prev, st]));
+  };
+
+  // Identify highest value across compared individual stores for each KPI
+  const maxInd = {
+    sales: Math.max(...individualCards.map(c => c.sales), 0),
+    monthlyAvg: Math.max(...individualCards.map(c => c.monthlyAvg), 0),
+    dailyAvg: Math.max(...individualCards.map(c => c.dailyAvg), 0),
+    bills: Math.max(...individualCards.map(c => c.bills), 0),
+    qty: Math.max(...individualCards.map(c => c.qty), 0),
+    abv: Math.max(...individualCards.map(c => c.abv), 0),
+    upt: Math.max(...individualCards.map(c => c.upt), 0),
+    asp: Math.max(...individualCards.map(c => c.asp), 0)
+  };
+
+  // Group battle comparison metrics
+  const gDiffSales = groupASummary.sales - groupBSummary.sales;
+  const gDiffMonthlyPSA = groupASummary.monthlyPerStoreAvg - groupBSummary.monthlyPerStoreAvg;
+
+  return (
+    <div className="space-y-6">
+      {/* Top Mode Toggle: Individual Store vs Store OR Group A vs Group B (e.g. 4 vs 4) */}
+      <div className="bg-white/80 dark:bg-slate-900/75 backdrop-blur-xl rounded-2xl p-5 border border-white/80 dark:border-white/10 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h3 className="text-base sm:text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
+            <ArrowUpDown className="w-5 h-5 text-blue-600" />
+            <span>Store-to-Store & Multi-Store Group Comparison</span>
+          </h3>
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+            Active Period: <strong>{periodLabel}</strong> • Bill Filter:{" "}
+            <strong>{billMode === "retail" ? "Retail Only (No BI-)" : billMode === "bulk" ? "Only BI-" : "Total Combined"}</strong>
+          </p>
+        </div>
+
+        <div className="flex bg-slate-100 dark:bg-slate-800 p-1 rounded-xl gap-1">
+          <button
+            onClick={() => setCompareMode("stores")}
+            className={`px-3.5 py-2 text-xs font-bold rounded-lg transition-all cursor-pointer ${
+              compareMode === "stores"
+                ? "bg-blue-600 text-white shadow-sm"
+                : "text-slate-600 dark:text-slate-300 hover:bg-white/70 dark:hover:bg-slate-700"
+            }`}
+          >
+            🏪 Store vs Store (1v1 / Multi)
+          </button>
+          <button
+            onClick={() => setCompareMode("groups")}
+            className={`px-3.5 py-2 text-xs font-bold rounded-lg transition-all cursor-pointer ${
+              compareMode === "groups"
+                ? "bg-indigo-600 text-white shadow-sm"
+                : "text-slate-600 dark:text-slate-300 hover:bg-white/70 dark:hover:bg-slate-700"
+            }`}
+          >
+            ⚔️ Group A vs Group B (4 vs 4)
+          </button>
+        </div>
+      </div>
+
+      {/* ===================================================================== */}
+      {/* MODE 1: INDIVIDUAL STORE VS STORE SIDE-BY-SIDE (2 TO 6 STORES)        */}
+      {/* ===================================================================== */}
+      {compareMode === "stores" ? (
+        <>
+          {/* Multi-Store Selector */}
+          <div className="bg-white/80 dark:bg-slate-900/75 backdrop-blur-xl rounded-2xl p-5 border border-white/80 dark:border-white/10 shadow-sm space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">
+                Select Stores to Compare ({indStores.length}/6 Selected)
+              </span>
+              <div className="flex flex-wrap gap-1.5">
+                <button
+                  onClick={() => setIndStores(allStores.slice(0, Math.min(2, allStores.length)))}
+                  className="px-2.5 py-1 text-[11px] font-semibold bg-slate-100 dark:bg-slate-800 rounded-lg hover:bg-blue-100 cursor-pointer"
+                >
+                  Reset 2 Stores
+                </button>
+                <button
+                  onClick={() => setIndStores(allStores.slice(0, Math.min(4, allStores.length)))}
+                  className="px-2.5 py-1 text-[11px] font-semibold bg-slate-100 dark:bg-slate-800 rounded-lg hover:bg-blue-100 cursor-pointer"
+                >
+                  Pick 4 Stores
+                </button>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap gap-1.5 max-h-36 overflow-y-auto p-1">
+              {allStores.map(st => {
+                const idx = indStores.indexOf(st);
+                const active = idx >= 0;
+                const code = st.split(" ")[0];
+                const short = st.replace(/^WM[HP]\d{3}\s*-\s*/i, "");
+                return (
+                  <button
+                    key={st}
+                    onClick={() => toggleIndStore(st)}
+                    className={`px-2.5 py-1.5 rounded-xl text-[11px] font-semibold border transition-all cursor-pointer flex items-center gap-1.5 ${
+                      active
+                        ? "bg-blue-600 text-white border-blue-600 shadow-sm"
+                        : "bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-blue-400"
+                    }`}
+                  >
+                    {active && (
+                      <span
+                        className="w-2 h-2 rounded-full border border-white"
+                        style={{ backgroundColor: COMPARE_COLORS[idx % COMPARE_COLORS.length] }}
+                      />
+                    )}
+                    <span>{code}</span>
+                    <span className="opacity-75 hidden sm:inline">{short}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Side-by-Side Comparison Matrix Table */}
+          {individualCards.length > 0 && (
+            <div className="bg-white/80 dark:bg-slate-900/75 backdrop-blur-xl rounded-2xl border border-white/80 dark:border-white/10 shadow-sm overflow-hidden">
+              <div className="p-4 sm:p-5 border-b border-slate-200/70 dark:border-slate-700/70">
+                <h3 className="text-base font-bold text-slate-900 dark:text-white">
+                  Head-to-Head Metric Matrix ({individualCards.map(c => c.code).join(" vs ")})
+                </h3>
+                <p className="text-xs text-slate-500">Green badge highlights the winning store for each metric</p>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead>
+                    <tr className="bg-slate-50/90 dark:bg-slate-800/90 border-b border-slate-200 dark:border-slate-700">
+                      <th className="py-3 px-4 font-bold uppercase text-[11px] text-slate-500">Metric</th>
+                      {individualCards.map((c, idx) => (
+                        <th
+                          key={c.store}
+                          onClick={() => onSelectStore && onSelectStore(c.store)}
+                          className="py-3 px-4 text-right font-bold cursor-pointer hover:underline"
+                          style={{ color: COMPARE_COLORS[idx % COMPARE_COLORS.length] }}
+                        >
+                          <div>{c.code}</div>
+                          <div className="text-[10px] font-medium text-slate-500">{c.shortName}</div>
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                    {[
+                      { label: "Total Sales (₹)", key: "sales", fmt: v => formatLakhs(v), sub: v => formatCurrency(v) },
+                      { label: "Monthly Avg (₹/mo)", key: "monthlyAvg", fmt: v => `${formatLakhs(v)}/mo` },
+                      { label: "Daily Pace Avg (₹/day)", key: "dailyAvg", fmt: v => formatCurrency(v) },
+                      { label: "UPT (Units / Bill)", key: "upt", fmt: v => v.toFixed(2) },
+                      { label: "ABV (Avg Bill Value)", key: "abv", fmt: v => formatCurrency(v) },
+                      { label: "ASP (Avg Selling Price)", key: "asp", fmt: v => formatCurrency(v) },
+                      { label: "Unique Bills", key: "bills", fmt: v => v.toLocaleString() },
+                      { label: "Total Units Sold", key: "qty", fmt: v => v.toLocaleString() },
+                      { label: "Retail vs Bulk (BI-) Bills", key: null, render: c => `${c.retailBills} Retail / ${c.bulkBills} BI-` }
+                    ].map(metric => (
+                      <tr key={metric.label} className="hover:bg-slate-50/60 dark:hover:bg-slate-800/40">
+                        <td className="py-3 px-4 font-semibold text-slate-700 dark:text-slate-200">{metric.label}</td>
+                        {individualCards.map(c => {
+                          const val = metric.key ? c[metric.key] : 0;
+                          const isWinner = metric.key && maxInd[metric.key] > 0 && val === maxInd[metric.key];
+                          return (
+                            <td key={c.store} className="py-3 px-4 text-right">
+                              {metric.render ? (
+                                <span className="font-medium text-slate-600 dark:text-slate-300">{metric.render(c)}</span>
+                              ) : (
+                                <div className={isWinner ? "font-bold text-emerald-600 dark:text-emerald-400" : "font-semibold text-slate-800 dark:text-slate-200"}>
+                                  {isWinner && <span className="mr-1">🏆</span>}
+                                  {metric.fmt(val)}
+                                  {metric.sub && (
+                                    <div className="text-[10px] font-normal text-slate-400">{metric.sub(val)}</div>
+                                  )}
+                                </div>
+                              )}
+                            </td>
+                          );
+                        })}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {/* Monthly Trend Line Chart across Selected Individual Stores */}
+          {monthlySeries.length > 0 && individualCards.length > 0 && (
+            <div className="bg-white/80 dark:bg-slate-900/75 backdrop-blur-xl rounded-2xl p-5 border border-white/80 dark:border-white/10 shadow-sm">
+              <h3 className="text-base font-bold text-slate-900 dark:text-white mb-1">
+                Monthly Sales Comparison ({individualCards.map(c => c.code).join(" vs ")})
+              </h3>
+              <p className="text-xs text-slate-500 mb-4">Month-over-month trajectory side-by-side</p>
+              <div className="h-72 w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={monthlySeries} margin={{ top: 10, right: 10, left: 0, bottom: 0 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
+                    <XAxis dataKey="mLabel" fontSize={11} stroke="#64748b" />
+                    <YAxis fontSize={11} stroke="#64748b" tickFormatter={(v) => `₹${(v / 100000).toFixed(1)}L`} />
+                    <Tooltip formatter={(v) => formatCurrency(v)} />
+                    <Legend wrapperStyle={{ fontSize: "12px" }} />
+                    {individualCards.map((c, idx) => (
+                      <Bar
+                        key={c.code}
+                        dataKey={c.code}
+                        name={`${c.code} (${c.shortName})`}
+                        fill={COMPARE_COLORS[idx % COMPARE_COLORS.length]}
+                        radius={[4, 4, 0, 0]}
+                      />
+                    ))}
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            </div>
+          )}
+        </>
+      ) : (
+        /* ===================================================================== */
+        /* MODE 2: GROUP A vs GROUP B BATTLE (E.G. 4 STORES vs 4 STORES)         */
+        /* ===================================================================== */
+        <>
+          {/* Quick Presets */}
+          <div className="bg-white/80 dark:bg-slate-900/75 backdrop-blur-xl rounded-2xl p-4 border border-white/80 dark:border-white/10 shadow-sm flex flex-wrap items-center justify-between gap-2">
+            <span className="text-xs font-bold text-slate-600 dark:text-slate-300">
+              Quick Cluster Presets (e.g. 4 Stores vs 4 Stores):
+            </span>
+            <div className="flex flex-wrap gap-2">
+              <button
+                onClick={() => {
+                  setGroupA(allStores.slice(0, 4));
+                  setGroupB(allStores.slice(4, 8));
+                }}
+                className="px-3 py-1.5 text-xs font-semibold bg-indigo-100 text-indigo-700 hover:bg-indigo-200 rounded-xl cursor-pointer"
+              >
+                First 4 Stores vs Next 4 Stores
+              </button>
+              <button
+                onClick={() => {
+                  const mh = allStores.filter(s => s.startsWith("WMH"));
+                  const mp = allStores.filter(s => s.startsWith("WMP"));
+                  setGroupA(mh.slice(0, 4));
+                  setGroupB(mp.slice(0, 4));
+                }}
+                className="px-3 py-1.5 text-xs font-semibold bg-blue-100 text-blue-700 hover:bg-blue-200 rounded-xl cursor-pointer"
+              >
+                4 MH Stores vs 4 MP Stores
+              </button>
+              <button
+                onClick={() => {
+                  setGroupA(allStores.filter(s => s.startsWith("WMH")));
+                  setGroupB(allStores.filter(s => s.startsWith("WMP")));
+                }}
+                className="px-3 py-1.5 text-xs font-semibold bg-purple-100 text-purple-700 hover:bg-purple-200 rounded-xl cursor-pointer"
+              >
+                All MH vs All MP
+              </button>
+            </div>
+          </div>
+
+          {/* Two Group Pickers Side-by-Side */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            {/* Group A Picker */}
+            <div className="bg-white/80 dark:bg-slate-900/75 rounded-2xl p-4 border-2 border-blue-300/80 dark:border-blue-800/80 shadow-sm space-y-2.5">
+              <div className="flex items-center justify-between">
+                <h4 className="text-sm font-bold text-blue-700 dark:text-blue-300">
+                  🟦 GROUP A ({groupA.length} Stores Selected)
+                </h4>
+                <button
+                  onClick={() => setGroupA([])}
+                  className="text-[11px] font-semibold text-rose-600 hover:underline cursor-pointer"
+                >
+                  Clear All
+                </button>
+              </div>
+              <div className="flex flex-wrap gap-1.5 max-h-40 overflow-y-auto">
+                {allStores.map(st => {
+                  const active = groupA.includes(st);
+                  return (
+                    <button
+                      key={st}
+                      onClick={() => toggleGroupStore(setGroupA, st)}
+                      className={`px-2 py-1 rounded-lg text-[11px] font-semibold border transition-all cursor-pointer ${
+                        active
+                          ? "bg-blue-600 text-white border-blue-600"
+                          : "bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700"
+                      }`}
+                    >
+                      {active ? "✓ " : ""}{st.split(" ")[0]} <span className="opacity-75">{st.replace(/^WM[HP]\d{3}\s*-\s*/i, "")}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Group B Picker */}
+            <div className="bg-white/80 dark:bg-slate-900/75 rounded-2xl p-4 border-2 border-purple-300/80 dark:border-purple-800/80 shadow-sm space-y-2.5">
+              <div className="flex items-center justify-between">
+                <h4 className="text-sm font-bold text-purple-700 dark:text-purple-300">
+                  🟪 GROUP B ({groupB.length} Stores Selected)
+                </h4>
+                <button
+                  onClick={() => setGroupB([])}
+                  className="text-[11px] font-semibold text-rose-600 hover:underline cursor-pointer"
+                >
+                  Clear All
+                </button>
+              </div>
+              <div className="flex flex-wrap gap-1.5 max-h-40 overflow-y-auto">
+                {allStores.map(st => {
+                  const active = groupB.includes(st);
+                  return (
+                    <button
+                      key={st}
+                      onClick={() => toggleGroupStore(setGroupB, st)}
+                      className={`px-2 py-1 rounded-lg text-[11px] font-semibold border transition-all cursor-pointer ${
+                        active
+                          ? "bg-purple-600 text-white border-purple-600"
+                          : "bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700"
+                      }`}
+                    >
+                      {active ? "✓ " : ""}{st.split(" ")[0]} <span className="opacity-75">{st.replace(/^WM[HP]\d{3}\s*-\s*/i, "")}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+
+          {/* Group Battle Verdict Banner */}
+          {(groupASummary.hasData || groupBSummary.hasData) && (
+            <div className="bg-gradient-to-r from-blue-600 via-indigo-600 to-purple-600 text-white rounded-2xl p-5 shadow-md flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div>
+                <div className="text-[11px] uppercase tracking-wider font-bold text-blue-100">
+                  Group Battle Verdict ({groupA.length} Stores vs {groupB.length} Stores)
+                </div>
+                <div className="text-lg sm:text-xl font-bold mt-1">
+                  {gDiffMonthlyPSA >= 0
+                    ? `🟦 Group A leads Per-Store Monthly Avg by +${formatLakhs(gDiffMonthlyPSA)}/mo`
+                    : `🟪 Group B leads Per-Store Monthly Avg by +${formatLakhs(Math.abs(gDiffMonthlyPSA))}/mo`}
+                </div>
+                <div className="text-xs text-blue-100 mt-0.5">
+                  Total Period Gap: {gDiffSales >= 0 ? `Group A +${formatLakhs(gDiffSales)}` : `Group B +${formatLakhs(Math.abs(gDiffSales))}`}
+                </div>
+              </div>
+              <div className="flex gap-3 text-center">
+                <div className="bg-white/15 px-4 py-2 rounded-xl">
+                  <div className="text-[10px] text-blue-100">Group A Total</div>
+                  <div className="text-base font-bold">{formatLakhs(groupASummary.sales)}</div>
+                </div>
+                <div className="bg-white/15 px-4 py-2 rounded-xl">
+                  <div className="text-[10px] text-blue-100">Group B Total</div>
+                  <div className="text-base font-bold">{formatLakhs(groupBSummary.sales)}</div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Side-by-Side Group KPI Table */}
+          <div className="bg-white/80 dark:bg-slate-900/75 backdrop-blur-xl rounded-2xl border border-white/80 dark:border-white/10 shadow-sm overflow-hidden">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr className="bg-slate-50/90 dark:bg-slate-800/90 border-b border-slate-200 dark:border-slate-700 text-[11px] uppercase">
+                  <th className="py-3 px-4 text-slate-500">Metric</th>
+                  <th className="py-3 px-4 text-right text-blue-700 dark:text-blue-300">🟦 Group A ({groupA.length} Stores)</th>
+                  <th className="py-3 px-4 text-right text-purple-700 dark:text-purple-300">🟪 Group B ({groupB.length} Stores)</th>
+                  <th className="py-3 px-4 text-right text-slate-600">Difference (A − B)</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                {[
+                  { label: "Total Period Sales (₹)", a: groupASummary.sales, b: groupBSummary.sales, fmt: v => formatLakhs(v) },
+                  { label: "Per Store Period Total Avg", a: groupASummary.perStoreTotal, b: groupBSummary.perStoreTotal, fmt: v => formatLakhs(v) },
+                  { label: "Monthly Avg / Store (₹/mo)", a: groupASummary.monthlyPerStoreAvg, b: groupBSummary.monthlyPerStoreAvg, fmt: v => `${formatLakhs(v)}/mo` },
+                  { label: "UPT (Units Per Bill)", a: groupASummary.upt, b: groupBSummary.upt, fmt: v => v.toFixed(2) },
+                  { label: "ABV (Avg Bill Value)", a: groupASummary.abv, b: groupBSummary.abv, fmt: v => formatCurrency(v) },
+                  { label: "ASP (Avg Selling Price)", a: groupASummary.asp, b: groupBSummary.asp, fmt: v => formatCurrency(v) },
+                  { label: "Unique Bills", a: groupASummary.bills, b: groupBSummary.bills, fmt: v => v.toLocaleString() },
+                  { label: "Total Units Sold", a: groupASummary.qty, b: groupBSummary.qty, fmt: v => v.toLocaleString() }
+                ].map(row => {
+                  const diff = row.a - row.b;
+                  const aWins = row.a > row.b;
+                  const bWins = row.b > row.a;
+                  return (
+                    <tr key={row.label} className="hover:bg-slate-50/60 dark:hover:bg-slate-800/40">
+                      <td className="py-3 px-4 font-semibold text-slate-700 dark:text-slate-200">{row.label}</td>
+                      <td className={`py-3 px-4 text-right ${aWins ? "font-bold text-blue-600" : "text-slate-700 dark:text-slate-300"}`}>
+                        {aWins && "🏆 "}{row.fmt(row.a)}
+                      </td>
+                      <td className={`py-3 px-4 text-right ${bWins ? "font-bold text-purple-600" : "text-slate-700 dark:text-slate-300"}`}>
+                        {bWins && "🏆 "}{row.fmt(row.b)}
+                      </td>
+                      <td className={`py-3 px-4 text-right font-bold ${diff >= 0 ? "text-emerald-600" : "text-rose-600"}`}>
+                        {diff >= 0 ? "+" : "-"}{row.fmt(Math.abs(diff))}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+
+          {/* Group A vs Group B Monthly Trend Chart */}
+          {monthlySeries.length > 0 && (
+            <div className="bg-white/80 dark:bg-slate-900/75 backdrop-blur-xl rounded-2xl p-5 border border-white/80 dark:border-white/10 shadow-sm">
+              <h3 className="text-base font-bold text-slate-900 dark:text-white mb-1">
+                Group A vs Group B Monthly Sales Trend
+              </h3>
+              <p className="text-xs text-slate-500 mb-4">Per-Store Monthly Average comparison across all months</p>
+              <div className="h-72 w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={monthlySeries} margin={{ top: 10, right: 10, left: 0, bottom: 0 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
+                    <XAxis dataKey="mLabel" fontSize={11} stroke="#64748b" />
+                    <YAxis fontSize={11} stroke="#64748b" tickFormatter={(v) => `₹${(v / 100000).toFixed(1)}L`} />
+                    <Tooltip formatter={(v) => formatCurrency(v)} />
+                    <Legend wrapperStyle={{ fontSize: "12px" }} />
+                    <Bar dataKey="groupAPerStore" name={`Group A Avg/Store (${groupA.length})`} fill="#2563eb" radius={[4, 4, 0, 0]} />
+                    <Bar dataKey="groupBPerStore" name={`Group B Avg/Store (${groupB.length})`} fill="#9333ea" radius={[4, 4, 0, 0]} />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            </div>
+          )}
+        </>
       )}
     </div>
   );
