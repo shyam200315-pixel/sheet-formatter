@@ -56,7 +56,8 @@ import {
   computeNetworkAndStoreKPIs,
   computeMonthlyBreakdown,
   computeSingleStoreDeepDive,
-  toDateInputStr
+  toDateInputStr,
+  formatFullDate
 } from "../utils/kpiAnalyticsProcessor";
 
 const formatCurrency = (val, decimals = 0) => {
@@ -836,9 +837,9 @@ export default function StoreKPIAnalytics({ onBack = null, storeTargetsMap = nul
               )}
             </span>
           </div>
-          {summary.maxDate && (
+          {summary.minDate && summary.maxDate && (
             <span className="text-slate-500 dark:text-slate-400">
-              Active Span: <strong>{summary.daysActive} days</strong> • Latest Bill Date: <strong>{toDateInputStr(summary.maxDate)}</strong>
+              📅 Period: <strong>{formatFullDate(summary.minDate)} – {formatFullDate(summary.maxDate)}</strong> • Active Span: <strong>{summary.daysActive} days</strong>
             </span>
           )}
         </div>
@@ -883,7 +884,7 @@ export default function StoreKPIAnalytics({ onBack = null, storeTargetsMap = nul
               <div className="text-2xl font-bold text-slate-900 dark:text-white mt-2">
                 {formatLakhs(summary.totalSales)}
               </div>
-              <div className="flex items-center justify-between mt-2 text-[11px]">
+              <div className="flex items-center justify-between mt-1.5 text-[11px]">
                 <span className="text-slate-500">{formatCurrency(summary.totalSales)}</span>
                 {summary.salesGrowthPct !== null && (
                   <span className={`font-bold flex items-center gap-0.5 ${summary.salesGrowthPct >= 0 ? "text-emerald-600" : "text-rose-600"}`}>
@@ -892,6 +893,12 @@ export default function StoreKPIAnalytics({ onBack = null, storeTargetsMap = nul
                   </span>
                 )}
               </div>
+              {summary.minDate && summary.maxDate && (
+                <div className="mt-2 pt-1.5 border-t border-slate-100 dark:border-slate-800 text-[10px] font-medium text-blue-600 dark:text-blue-400 flex items-center gap-1 truncate">
+                  <Calendar size={11} className="shrink-0" />
+                  <span className="truncate">{formatFullDate(summary.minDate)} – {formatFullDate(summary.maxDate)} ({summary.daysActive}d)</span>
+                </div>
+              )}
             </div>
 
             {/* 2. Per Store Average */}
@@ -1593,14 +1600,23 @@ function SingleStoreView({ storeName, data, periodLabel, billMode, onBackToAll, 
         <>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
             <div className="bg-white/80 dark:bg-slate-900/75 rounded-2xl p-4 border border-white/80 dark:border-white/10 shadow-sm">
-              <div className="text-xs font-semibold text-slate-500">STORE REVENUE</div>
+              <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
+                <span>STORE REVENUE</span>
+                <span className="text-[10px] font-bold text-blue-600 dark:text-blue-400">{storeRow.monthsCount}m • {storeRow.activeDays}d</span>
+              </div>
               <div className="text-2xl font-bold text-slate-900 dark:text-white mt-1.5">{formatLakhs(storeRow.totalSales)}</div>
-              <div className="text-[11px] mt-1.5 flex items-center justify-between">
-                <span className="text-slate-500">Avg: {formatLakhs(networkSummary.perStoreAverage)}</span>
+              <div className="text-[11px] mt-1 flex items-center justify-between">
+                <span className="text-slate-500">{formatCurrency(storeRow.totalSales)}</span>
                 <span className={`font-bold ${storeRow.vsPerStoreAvgPct >= 0 ? "text-emerald-600" : "text-rose-600"}`}>
                   {storeRow.vsPerStoreAvgPct >= 0 ? "+" : ""}{storeRow.vsPerStoreAvgPct.toFixed(1)}% vs Avg
                 </span>
               </div>
+              {storeRow.dateSpanLabel && (
+                <div className="mt-2 pt-1.5 border-t border-slate-100 dark:border-slate-800 text-[10px] font-medium text-blue-600 dark:text-blue-400 flex items-center gap-1 truncate">
+                  <Calendar size={11} className="shrink-0" />
+                  <span className="truncate">{storeRow.dateSpanLabel}</span>
+                </div>
+              )}
             </div>
 
             <div className="bg-white/80 dark:bg-slate-900/75 rounded-2xl p-4 border border-white/80 dark:border-white/10 shadow-sm">
@@ -1638,7 +1654,7 @@ function SingleStoreView({ storeName, data, periodLabel, billMode, onBackToAll, 
               <div className="text-xs font-semibold text-slate-500">DAILY PACE ({storeRow.activeDays}d)</div>
               <div className="text-2xl font-bold text-slate-900 dark:text-white mt-1.5">{formatCurrency(storeRow.dailyAvgSale)}</div>
               <div className="text-[11px] mt-1.5 text-slate-500 truncate">
-                {bestDay ? `Best: ${bestDay.label} (${formatCurrency(bestDay.sales)})` : "-"}
+                {bestDay ? `Best: ${bestDay.fullLabel || bestDay.label} (${formatCurrency(bestDay.sales)})` : "-"}
               </div>
             </div>
           </div>

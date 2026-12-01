@@ -87,6 +87,11 @@ export function formatShortDate(d) {
   return `${d.getDate()} ${MONTH_SHORT[d.getMonth()]}`;
 }
 
+export function formatFullDate(d) {
+  if (!d || isNaN(d.getTime())) return "";
+  return `${String(d.getDate()).padStart(2, "0")} ${MONTH_SHORT[d.getMonth()]} ${d.getFullYear()}`;
+}
+
 function getFieldFast(row, primaryKey, candidateKeys) {
   if (primaryKey && row[primaryKey] !== undefined && row[primaryKey] !== null && row[primaryKey] !== "") {
     return row[primaryKey];
@@ -309,12 +314,18 @@ export function filterSalesRecords(records, months, options = {}) {
     const [ey, em, ed] = customEnd.split("-").map(Number);
     startMs = new Date(sy, sm - 1, sd).getTime();
     endMs = new Date(ey, em - 1, ed, 23, 59, 59, 999).getTime();
-    activePeriodLabel = `${customStart} to ${customEnd}`;
+    activePeriodLabel = `${formatFullDate(new Date(sy, sm - 1, sd))} – ${formatFullDate(new Date(ey, em - 1, ed))}`;
     const spanMs = endMs - startMs;
     prevEndMs = startMs - 1;
     prevStartMs = prevEndMs - spanMs;
   } else {
-    activePeriodLabel = "All Time Cumulative";
+    if (months.length > 0) {
+      const firstD = months[0].minDate;
+      const lastD = months[months.length - 1].maxDate;
+      activePeriodLabel = `All Time (${formatFullDate(firstD)} – ${formatFullDate(lastD)} • ${months.length} Months)`;
+    } else {
+      activePeriodLabel = "All Time Cumulative";
+    }
   }
 
   const periodRecords = [];
@@ -439,6 +450,9 @@ export function computeNetworkAndStoreKPIs(modeRecords, periodRecordsAllBills, p
         qty: 0,
         bills: new Set(),
         days: new Set(),
+        months: new Set(),
+        minDate: r.d,
+        maxDate: r.d,
         exBills: new Set()
       };
       storeBuckets.set(r.s, b);
@@ -447,6 +461,9 @@ export function computeNetworkAndStoreKPIs(modeRecords, periodRecordsAllBills, p
     b.qty += r.q;
     b.bills.add(r.b);
     b.days.add(r.dKey);
+    b.months.add(r.mKey);
+    if (r.d < b.minDate) b.minDate = r.d;
+    if (r.d > b.maxDate) b.maxDate = r.d;
     if (r.isEx) b.exBills.add(r.b);
   }
 
@@ -503,6 +520,10 @@ export function computeNetworkAndStoreKPIs(modeRecords, periodRecordsAllBills, p
       totalQty: b.qty,
       uniqueBills,
       activeDays,
+      monthsCount: b.months.size,
+      minDate: b.minDate,
+      maxDate: b.maxDate,
+      dateSpanLabel: `${formatFullDate(b.minDate)} – ${formatFullDate(b.maxDate)}`,
       exBillsCount: b.exBills.size,
       abv,
       upt,
@@ -860,7 +881,7 @@ export function computeSingleStoreDeepDive(allRecords, periodRecordsAllBills, mo
 
     let dEntry = dailyMap.get(r.dKey);
     if (!dEntry) {
-      dEntry = { dKey: r.dKey, label: formatShortDate(r.d), date: r.d, sales: 0, qty: 0, bills: new Set() };
+      dEntry = { dKey: r.dKey, label: formatShortDate(r.d), fullLabel: formatFullDate(r.d), date: r.d, sales: 0, qty: 0, bills: new Set() };
       dailyMap.set(r.dKey, dEntry);
     }
     dEntry.sales += r.a;
@@ -886,6 +907,7 @@ export function computeSingleStoreDeepDive(allRecords, periodRecordsAllBills, mo
       return {
         dKey: d.dKey,
         label: d.label,
+        fullLabel: d.fullLabel,
         sales: d.sales,
         qty: d.qty,
         bills,
