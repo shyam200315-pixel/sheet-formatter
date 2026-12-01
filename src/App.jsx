@@ -45,19 +45,19 @@ import { Lock, Wallet, FileCheck, Sliders, BarChart3 } from 'lucide-react';
 
 const TOOLS = [
   {
-    id: "store-kpi",
-    title: "Store KPI & Statistics Hub",
-    description: "Monthly & Till-Date Per Store Average, UPT & ABV rankings, Retail vs Bulk (BI-) filter & Single Store Deep Dive.",
-    icon: <BarChart3 className="w-8 h-8 text-blue-600" />,
+    id: "validator",
+    title: "Daily Sales Validator",
+    description: "Calculate DRR, view store metrics, and generate text reports.",
+    icon: <Calculator className="w-8 h-8 text-blue-600" />,
     color: "bg-blue-100",
     borderColor: "border-blue-200",
     hoverBorder: "hover:border-blue-400"
   },
   {
-    id: "validator",
-    title: "Daily Sales Validator",
-    description: "Calculate DRR, view store metrics, and generate text reports.",
-    icon: <Calculator className="w-8 h-8 text-blue-600" />,
+    id: "store-kpi",
+    title: "Store KPI & Statistics Hub",
+    description: "Monthly & Till-Date Per Store Average, UPT & ABV rankings, Retail vs Bulk (BI-) filter & Single Store Deep Dive.",
+    icon: <BarChart3 className="w-8 h-8 text-blue-600" />,
     color: "bg-blue-100",
     borderColor: "border-blue-200",
     hoverBorder: "hover:border-blue-400"
@@ -337,24 +337,6 @@ export default function App() {
   // Ensure we always start on the home dashboard on fresh load or reload
   useEffect(() => {
     setActiveTab("home");
-    
-    // Check if it's the 1st of the month and notify the user to upload historical sales
-    const today = new Date();
-    if (today.getDate() === 1) {
-      setTimeout(() => {
-        toast("It's the 1st of the month! Please upload last month's Historical Sales sheet in the Historical Sales dashboard to keep your data up to date.", {
-          icon: '📅',
-          duration: 10000,
-          style: {
-            border: '1px solid #3b82f6',
-            padding: '16px',
-            color: '#1e3a8a',
-            background: '#eff6ff',
-            fontWeight: 500
-          },
-        });
-      }, 2000);
-    }
   }, []);
 
   const handleGridMouseMove = (e) => {
