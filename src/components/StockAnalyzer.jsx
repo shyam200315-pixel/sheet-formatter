@@ -223,6 +223,21 @@ export default function StockAnalyzer() {
     return () => unsub();
   }, []);
 
+  const isGrandTotalOrEmptyRow = (row) => {
+    const branchVal = String(row.branch || "").trim().toLowerCase();
+    if (!branchVal || branchVal === "grand total" || branchVal === "total" || branchVal === "sub total" || branchVal === "subtotal" || branchVal.startsWith("grand total") || branchVal.endsWith(" total")) {
+      return true;
+    }
+    const isBlankVal = (v) => {
+      const s = String(v || "").trim().toLowerCase();
+      return !s || s === "-" || s === "unknown";
+    };
+    if (isBlankVal(row.item) && isBlankVal(row.description) && isBlankVal(row.barcode)) {
+      return true;
+    }
+    return false;
+  };
+
   const getStateFromBranch = (branch) => {
     if (!branch) return "";
     const storeCode = branch.split('-')[0].trim();
@@ -285,7 +300,7 @@ export default function StockAnalyzer() {
           const row = jsonData[i];
           if (!row || !row[branchCol]) continue; // Skip empty rows
 
-          parsedRows.push({
+          const parsedRow = {
             id: i,
             branch: String(row[branchCol]).trim(),
             gender: genderCol !== -1 ? String(row[genderCol]).trim() : "Unknown",
@@ -296,7 +311,9 @@ export default function StockAnalyzer() {
             value: valueCol !== -1 ? (Number(row[valueCol]) || 0) : 0,
             godown: godownCol !== -1 ? String(row[godownCol]).trim() : "Unknown",
             barcode: barcodeCol !== -1 ? String(row[barcodeCol]).trim() : "Unknown",
-          });
+          };
+          if (isGrandTotalOrEmptyRow(parsedRow)) continue;
+          parsedRows.push(parsedRow);
         }
 
         setStockData(parsedRows);
@@ -381,7 +398,9 @@ export default function StockAnalyzer() {
     const storeSet = new Set();
     const catSet = new Set();
     
-    stockData.forEach(row => {
+    const validStockData = stockData.filter(row => !isGrandTotalOrEmptyRow(row));
+
+    validStockData.forEach(row => {
       const state = getStateFromBranch(row.branch);
       if (selectedStateFilter === "All States" || state === selectedStateFilter) {
         if (row.branch) storeSet.add(row.branch);
@@ -393,7 +412,7 @@ export default function StockAnalyzer() {
     const catList = Array.from(catSet).sort();
 
     // Filter
-    let filtered = stockData.filter(row => {
+    let filtered = validStockData.filter(row => {
       const state = getStateFromBranch(row.branch);
       const matchState = selectedStateFilter === "All States" || state === selectedStateFilter;
       
