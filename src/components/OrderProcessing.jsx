@@ -3,14 +3,18 @@ import toast from "react-hot-toast";
 import * as XLSX from "xlsx";
 import ExcelJS from "exceljs";
 import { saveAs } from "file-saver";
-import { Download, AlertCircle, FileSpreadsheet, RefreshCcw, Table2 } from "lucide-react";
+import { Download, AlertCircle, FileSpreadsheet, RefreshCcw, Table2, Database, CheckCircle2, X } from "lucide-react";
 import SimpleFileDropZone from "./SimpleFileDropZone";
 import { motion, AnimatePresence } from "framer-motion";
 import { normalizeStoreName } from "../helpers";
+import { loadStockFromCloud } from "../firebaseConfig";
 
 export default function OrderProcessing() {
   const [orderReqFile, setOrderReqFile] = useState(null);
   const [closingStocksFile, setClosingStocksFile] = useState(null);
+  const [dbStockRows, setDbStockRows] = useState(null);
+  const [dbStockMeta, setDbStockMeta] = useState(null);
+  const [isLoadingDbStock, setIsLoadingDbStock] = useState(false);
   const [error, setError] = useState("");
   const [isProcessing, setIsProcessing] = useState(false);
   const [previewData, setPreviewData] = useState(null);
@@ -52,9 +56,48 @@ export default function OrderProcessing() {
     return 0;
   };
 
+  const handleLoadStockFromDb = async () => {
+    setIsLoadingDbStock(true);
+    setError("");
+    try {
+      const records = await loadStockFromCloud();
+      if (!Array.isArray(records) || records.length === 0) {
+        toast.error("Database mein koi Closing Stock nahi mila.");
+        return;
+      }
+      const validRows = records.filter((r) => {
+        const b = String(r.branch || "").trim().toUpperCase();
+        return (
+          b &&
+          b !== "TOTAL" &&
+          b !== "TOTALS" &&
+          !b.includes("GRAND TOTAL") &&
+          !b.includes("SUB TOTAL") &&
+          !b.includes("SUBTOTAL")
+        );
+      });
+      if (validRows.length === 0) {
+        toast.error("Database mein valid Closing Stock rows nahi mili.");
+        return;
+      }
+      setDbStockRows(validRows);
+      setDbStockMeta({
+        count: validRows.length,
+        uploadedAt: validRows[0]?._uploadedAt || null,
+      });
+      setClosingStocksFile(null);
+      toast.success(`Database se ${validRows.length.toLocaleString()} stock rows load ho gayi!`);
+    } catch (err) {
+      console.error(err);
+      toast.error("Database se Closing Stock load karne mein error aaya.");
+    } finally {
+      setIsLoadingDbStock(false);
+    }
+  };
+
   const processSheets = async () => {
-    if (!orderReqFile || !closingStocksFile) {
-      setError("Please upload both sheets to proceed.");
+    if (!orderReqFile || (!closingStocksFile && !dbStockRows)) {
+      setError("Please upload both sheets (or load Closing Stock from database) to proceed.");
       return;
     }
 
@@ -79,22 +122,27 @@ export default function OrderProcessing() {
         });
       };
 
-      const [orderWb, stockWb] = await Promise.all([
-        readExcelFile(orderReqFile),
-        readExcelFile(closingStocksFile),
-      ]);
-
+      const orderWb = await readExcelFile(orderReqFile);
       const orderSheetName = orderWb.SheetNames[0];
-      const stockSheetName = stockWb.SheetNames[0];
-
       const orderSheet = orderWb.Sheets[orderSheetName];
-      const stockSheet = stockWb.Sheets[stockSheetName];
-
       const orderHeaderRow = findHeaderIndex(orderSheet, [["ITEM CODE", "BARCODE", "POS ITEM CODE", "HANA CODE", "HANACODE"], ["STORE CODE"]]);
-      const stockHeaderRow = findHeaderIndex(stockSheet, [["ITEM CODE", "BARCODE", "POS ITEM CODE", "HANA CODE", "HANACODE"], ["QUANTITY REQ", "CLOSING STOCK", "REQ QTY"], ["BRANCH NAME", "STORE CODE"]]);
-
       const orderData = XLSX.utils.sheet_to_json(orderSheet, { defval: "", range: orderHeaderRow });
-      const stockData = XLSX.utils.sheet_to_json(stockSheet, { defval: "", range: stockHeaderRow });
+
+      let stockData = [];
+      if (closingStocksFile) {
+        const stockWb = await readExcelFile(closingStocksFile);
+        const stockSheetName = stockWb.SheetNames[0];
+        const stockSheet = stockWb.Sheets[stockSheetName];
+        const stockHeaderRow = findHeaderIndex(stockSheet, [["ITEM CODE", "BARCODE", "POS ITEM CODE", "HANA CODE", "HANACODE"], ["QUANTITY REQ", "CLOSING STOCK", "REQ QTY"], ["BRANCH NAME", "STORE CODE"]]);
+        stockData = XLSX.utils.sheet_to_json(stockSheet, { defval: "", range: stockHeaderRow });
+      } else if (dbStockRows) {
+        stockData = dbStockRows.map((r) => ({
+          "BARCODE": r.barcode && r.barcode !== "Unknown" ? r.barcode : r.item,
+          "CLOSING STOCK": r.stock,
+          "BRANCH NAME": r.branch,
+          "GODOWN NAME": r.godown,
+        }));
+      }
 
       if (orderData.length === 0) throw new Error("Order Requirement sheet is empty.");
       if (stockData.length === 0) throw new Error("Closing Stocks sheet is empty.");
@@ -284,6 +332,8 @@ export default function OrderProcessing() {
   const handleReset = () => {
     setOrderReqFile(null);
     setClosingStocksFile(null);
+    setDbStockRows(null);
+    setDbStockMeta(null);
     setPreviewData(null);
     setPreviewHeaders([]);
     setError("");
@@ -307,6 +357,55 @@ export default function OrderProcessing() {
 
       {!previewData ? (
         <div className="w-full max-w-4xl flex flex-col gap-6">
+          {/* Optional Database Closing Stock Bar */}
+          <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 px-4 py-3 rounded-xl bg-white/70 dark:bg-slate-800/70 backdrop-blur-md border border-gray-200 dark:border-slate-700 shadow-sm">
+            <div className="flex items-center gap-2.5 text-sm text-[#202124] dark:text-gray-200">
+              <Database size={18} className="text-[#1a73e8] shrink-0" />
+              {dbStockRows ? (
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-medium text-emerald-700 dark:text-emerald-300 flex items-center gap-1">
+                    <CheckCircle2 size={15} />
+                    Closing Stock Database se Loaded ({dbStockMeta?.count?.toLocaleString()} rows)
+                  </span>
+                  {dbStockMeta?.uploadedAt && (
+                    <span className="text-xs text-[#5f6368] dark:text-gray-400">
+                      • Data Date: {new Date(dbStockMeta.uploadedAt).toLocaleString("en-IN", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", hour12: true })}
+                    </span>
+                  )}
+                </div>
+              ) : (
+                <span>
+                  Chahein to <strong>Database</strong> se Closing Stock load karein, ya neeche manually file upload karein (manual upload DB ko change nahi karega).
+                </span>
+              )}
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              {dbStockRows ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDbStockRows(null);
+                    setDbStockMeta(null);
+                  }}
+                  className="flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-medium text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-900/20 hover:bg-red-100 dark:hover:bg-red-900/40 transition-colors cursor-pointer"
+                >
+                  <X size={14} />
+                  Clear DB Stock
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={handleLoadStockFromDb}
+                  disabled={isLoadingDbStock}
+                  className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold text-white bg-[#1a73e8] hover:bg-[#1557b0] disabled:opacity-60 transition-colors cursor-pointer shadow-sm"
+                >
+                  <Database size={14} />
+                  {isLoadingDbStock ? "Loading..." : "Load Closing Stock from DB"}
+                </button>
+              )}
+            </div>
+          </div>
+
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
             <div className="h-64">
               <SimpleFileDropZone
@@ -318,22 +417,48 @@ export default function OrderProcessing() {
               />
             </div>
             <div className="h-64">
-              <SimpleFileDropZone
-                title="Closing Stocks Sheet"
-                description="Upload the closing stocks excel file"
-                file={closingStocksFile}
-                onFileSelect={setClosingStocksFile}
-                validationSuccess={!!closingStocksFile}
-              />
+              {dbStockRows && !closingStocksFile ? (
+                <div className="h-full rounded-xl border-2 border-dashed border-emerald-400 dark:border-emerald-600 bg-emerald-50/50 dark:bg-emerald-950/20 flex flex-col items-center justify-center p-6 text-center">
+                  <CheckCircle2 size={40} className="text-emerald-600 dark:text-emerald-400 mb-3" />
+                  <h3 className="text-base font-semibold text-gray-900 dark:text-white mb-1">
+                    Using Database Closing Stock
+                  </h3>
+                  <p className="text-xs text-gray-600 dark:text-gray-300 mb-4">
+                    {dbStockMeta?.count?.toLocaleString()} records loaded from database
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDbStockRows(null);
+                      setDbStockMeta(null);
+                    }}
+                    className="text-xs font-medium text-[#1a73e8] hover:underline cursor-pointer"
+                  >
+                    Switch to Manual File Upload
+                  </button>
+                </div>
+              ) : (
+                <SimpleFileDropZone
+                  title="Closing Stocks Sheet"
+                  description="Upload the closing stocks excel file (local only)"
+                  file={closingStocksFile}
+                  onFileSelect={(file) => {
+                    setClosingStocksFile(file);
+                    setDbStockRows(null);
+                    setDbStockMeta(null);
+                  }}
+                  validationSuccess={!!closingStocksFile}
+                />
+              )}
             </div>
           </div>
 
           <div className="flex justify-center mt-4">
             <button
               onClick={processSheets}
-              disabled={!orderReqFile || !closingStocksFile || isProcessing}
+              disabled={!orderReqFile || (!closingStocksFile && !dbStockRows) || isProcessing}
               className={`btn-primary px-8 py-3 text-base flex items-center gap-2
-                ${(!orderReqFile || !closingStocksFile || isProcessing) ? "opacity-50 cursor-not-allowed" : ""}`}
+                ${(!orderReqFile || (!closingStocksFile && !dbStockRows) || isProcessing) ? "opacity-50 cursor-not-allowed" : ""}`}
             >
               {isProcessing ? (
                 <span className="flex items-center gap-2">
