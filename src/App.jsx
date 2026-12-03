@@ -10,6 +10,7 @@ import SecretBillGenerator from "./components/SecretBillGenerator";
 import StockAnalyzer from "./components/StockAnalyzer";
 import InwardTracker from "./components/InwardTracker";
 import BestSellers from "./components/BestSellers";
+import SuggestiveStock from "./components/SuggestiveStock";
 import StorageManager from "./components/StorageManager";
 import MacDock from "./components/MacDock";
 import { motion, AnimatePresence } from "framer-motion";
@@ -29,7 +30,8 @@ import {
   ArrowLeft,
   Database,
   AlertTriangle,
-  ShieldAlert
+  ShieldAlert,
+  Sparkles
 } from 'lucide-react';
 import HistoricalSales from "./components/HistoricalSales";
 import DeadStockAnalyzer from "./components/DeadStockAnalyzer";
@@ -153,6 +155,15 @@ const TOOLS = [
     hoverBorder: "hover:border-violet-400"
   },
   {
+    id: "suggestive-stock",
+    title: "Top 10 Suggestive Stock",
+    description: "Store-wise top 10 fast-selling items that are low in closing stock.",
+    icon: <Sparkles className="w-8 h-8 text-emerald-600" />,
+    color: "bg-emerald-100",
+    borderColor: "border-emerald-200",
+    hoverBorder: "hover:border-emerald-400"
+  },
+  {
     id: "inward-tracker",
     title: "Inward Tracker",
     description: "Track inward shipments and pending deliveries efficiently.",
@@ -260,6 +271,7 @@ export default function App() {
       'dead-stock': 'Dead Stock Analyzer',
       'storage-manager': 'Cloud Storage Manager',
       'best-sellers': 'Best Sellers Analyzer',
+      'suggestive-stock': 'Top 10 Suggestive Stock',
       'orders': 'Order Processing',
       'generator': 'Requirement Generator',
       'stock': 'Stock & Scrap Analyzer',
@@ -915,6 +927,13 @@ export default function App() {
           {visitedTabs.has("best-sellers") && (
             <div className={activeTab === "best-sellers" ? "w-full block" : "hidden"}>
               <BestSellers onBack={() => setActiveTab("home")} />
+            </div>
+          )}
+
+          {/* Top 10 Suggestive Stock */}
+          {visitedTabs.has("suggestive-stock") && (
+            <div className={activeTab === "suggestive-stock" ? "w-full block" : "hidden"}>
+              <SuggestiveStock onBack={() => setActiveTab("home")} />
             </div>
           )}
 
