@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 import PasswordLockScreen from "./PasswordLockScreen";
 import { saveStockToCloud, loadStockFromCloud, clearStockFromCloud, subscribeToStockUpdates } from "../firebaseConfig";
+import { saveKnownStores } from "../helpers";
 import * as XLSX from "xlsx";
 import ExcelJS from "exceljs";
 import { saveAs } from "file-saver";
@@ -334,6 +335,7 @@ export default function StockAnalyzer() {
         }
 
         setStockData(parsedRows);
+        saveKnownStores(parsedRows.map(r => r.branch));
         setStockMeta({ fileName: file.name, uploadedAt: new Date().toISOString() });
         setIsParsing(false);
 

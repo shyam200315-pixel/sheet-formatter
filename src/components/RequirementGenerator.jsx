@@ -6,7 +6,7 @@ import { Download, AlertCircle, FileText, Table2, UploadCloud } from "lucide-rea
 import { motion, AnimatePresence } from "framer-motion";
 import SimpleFileDropZone from "./SimpleFileDropZone";
 import * as XLSX from "xlsx";
-import { normalizeStoreName } from "../helpers";
+import { normalizeStoreName, saveKnownStores } from "../helpers";
 
 export default function RequirementGenerator() {
   const [inputText, setInputText] = useState("");
@@ -248,6 +248,9 @@ export default function RequirementGenerator() {
     }
 
     setParsedData(results);
+    if (storeCode.trim() && storeName.trim()) {
+      saveKnownStores([`${storeCode.trim().toUpperCase()} - ${storeName.trim().toUpperCase()}`]);
+    }
   };
 
   const getAutoState = (code) => {
