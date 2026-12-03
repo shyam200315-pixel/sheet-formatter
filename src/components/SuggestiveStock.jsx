@@ -404,30 +404,32 @@ export default function SuggestiveStock({ onBack }) {
     }
 
     const workbook = new ExcelJS.Workbook();
-    const sheet = workbook.addWorksheet("Suggestive Stock");
+    const sheet = workbook.addWorksheet("Suggestive Stock Audit");
 
     sheet.columns = [
-      { header: "Date", key: "date", width: 13 },
-      { header: "State", key: "state", width: 8 },
+      { header: "Date", key: "date", width: 14 },
+      { header: "State", key: "state", width: 12 },
       { header: "STORE CODE", key: "storeCode", width: 14 },
-      { header: "Store Name", key: "storeName", width: 24 },
-      { header: "ITEM CODE", key: "code", width: 15 },
-      { header: "ITEM DESCRIPTION", key: "desc", width: 42 },
-      { header: "Category", key: "category", width: 22 },
+      { header: "Store Name", key: "storeName", width: 15 },
+      { header: "ITEM CODE", key: "code", width: 13 },
+      { header: "ITEM DESCRIPTION", key: "desc", width: 47 },
+      { header: "Category", key: "category", width: 21 },
       { header: "Req Qty", key: "reqQty", width: 12 },
-      { header: "Available Stock", key: "currentStock", width: 16 },
+      { header: "Available Stock", key: "currentStock", width: 19 },
       { header: "L8M Sale", key: "soldQty", width: 12 },
     ];
 
-    sheet.getRow(1).eachCell((cell) => {
-      cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF1a73e8" } };
-      cell.font = { color: { argb: "FFFFFFFF" }, bold: true };
-      cell.alignment = { vertical: "middle", horizontal: "center" };
+    const headerRow = sheet.getRow(1);
+    headerRow.height = 28;
+    headerRow.eachCell((cell) => {
+      cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF1976D2" } };
+      cell.font = { bold: true, size: 11, color: { argb: "FFFFFFFF" } };
+      cell.alignment = { horizontal: "center", vertical: "middle" };
       cell.border = {
-        top: { style: "thin" },
-        left: { style: "thin" },
-        bottom: { style: "thin" },
-        right: { style: "thin" },
+        top: { style: "thin", color: { argb: "CBD5E1" } },
+        bottom: { style: "thin", color: { argb: "CBD5E1" } },
+        left: { style: "thin", color: { argb: "CBD5E1" } },
+        right: { style: "thin", color: { argb: "CBD5E1" } },
       };
     });
 
@@ -453,20 +455,40 @@ export default function SuggestiveStock({ onBack }) {
           currentStock: item.currentStock,
           soldQty: item.soldQty,
         });
+        row.height = 22;
         row.eachCell((cell, colNumber) => {
+          cell.alignment = { horizontal: "center", vertical: "middle", wrapText: true };
           cell.border = {
-            top: { style: "thin" },
-            left: { style: "thin" },
-            bottom: { style: "thin" },
-            right: { style: "thin" },
+            top: { style: "thin", color: { argb: "CBD5E1" } },
+            bottom: { style: "thin", color: { argb: "CBD5E1" } },
+            left: { style: "thin", color: { argb: "CBD5E1" } },
+            right: { style: "thin", color: { argb: "CBD5E1" } },
           };
-          cell.alignment = {
-            vertical: "middle",
-            horizontal: colNumber === 4 || colNumber === 6 ? "left" : "center",
-          };
+
+          if (colNumber === 1 || colNumber === 2 || colNumber === 3 || colNumber === 4 || colNumber === 8 || colNumber === 9) {
+            cell.font = { bold: true };
+          } else if (colNumber === 5) {
+            cell.font = { bold: true, color: { argb: "FF0284C7" } };
+          } else if (colNumber === 10) {
+            cell.font = {
+              bold: true,
+              color: { argb: item.soldQty === 0 ? "FFDC2626" : "FF16A34A" },
+            };
+          }
         });
       });
     }
+
+    sheet.columns.forEach((column) => {
+      let maxLen = column.header ? column.header.length : 10;
+      column.eachCell({ includeEmpty: true }, (cell, rowNumber) => {
+        if (rowNumber > 1 && cell.value !== null && cell.value !== undefined) {
+          const str = String(cell.value);
+          if (str.length > maxLen) maxLen = str.length;
+        }
+      });
+      column.width = Math.min(Math.max(maxLen + 4, 12), 60);
+    });
 
     const buffer = await workbook.xlsx.writeBuffer();
     const blob = new Blob([buffer], {
