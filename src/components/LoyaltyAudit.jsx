@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useDeferredValue } from "react";
+import PasswordLockScreen from "./PasswordLockScreen";
 import {
   ShieldAlert,
   Search,
@@ -552,62 +553,17 @@ export default function LoyaltyAudit({ onBack = null }) {
   const totalPages = Math.ceil(sortedBills.length / pageSize) || 1;
 
   // -------------------------------------------------------------
-  // Password Lock Screen (Password: 'shyam')
+  // Password Lock Screen (Password: 'shyam' + Approved Fingerprint)
   // -------------------------------------------------------------
   if (!isAuthenticated) {
     return (
-      <div className="flex items-center justify-center min-h-[60vh] px-4">
-        <div className="bg-white/70 dark:bg-slate-900/70 backdrop-blur-xl p-8 rounded-3xl border border-white/80 dark:border-slate-800 shadow-2xl max-w-md w-full relative">
-          {onBack && (
-            <button
-              onClick={onBack}
-              className="absolute top-6 left-6 p-2 rounded-full hover:bg-gray-100 dark:hover:bg-slate-800 text-gray-500 transition-colors cursor-pointer"
-              title="Go Back"
-            >
-              <ArrowLeft size={20} />
-            </button>
-          )}
-
-          <div className="flex justify-center mb-6">
-            <div className="w-16 h-16 bg-gradient-to-br from-pink-100 to-rose-100 dark:from-pink-950/80 dark:to-rose-950/80 rounded-2xl flex items-center justify-center shadow-inner border border-pink-200 dark:border-pink-800">
-              <ShieldAlert className="w-8 h-8 text-pink-600 dark:text-pink-400" />
-            </div>
-          </div>
-
-          <h2 className="text-2xl font-bold text-center text-gray-900 dark:text-white mb-2">
-            Restricted Audit Access
-          </h2>
-          <p className="text-sm text-gray-500 dark:text-gray-400 text-center mb-8">
-            Please enter the password to view <strong>Loyalty & Customer Audit</strong>.
-          </p>
-
-          <form onSubmit={handleLogin} className="space-y-5">
-            <div>
-              <input
-                type="password"
-                value={password}
-                onChange={(e) => {
-                  const val = e.target.value;
-                  setPassword(val);
-                  if (val.trim().toLowerCase() === "shyam") {
-                    setIsAuthenticated(true);
-                    toast.success("Loyalty Audit Unlocked");
-                  }
-                }}
-                placeholder="Enter password..."
-                className="w-full px-4 py-3 rounded-xl border border-gray-200 dark:border-gray-700 bg-white/60 dark:bg-slate-800/60 focus:ring-2 focus:ring-pink-500 focus:border-transparent outline-none transition-all text-gray-900 dark:text-white shadow-sm"
-                autoFocus
-              />
-            </div>
-            <button
-              type="submit"
-              className="w-full py-3 px-4 bg-gradient-to-r from-pink-600 to-rose-600 hover:from-pink-700 hover:to-rose-700 text-white rounded-xl font-semibold shadow-lg shadow-pink-500/25 transition-all hover:scale-[1.01] active:scale-[0.99] cursor-pointer"
-            >
-              Unlock Loyalty Audit
-            </button>
-          </form>
-        </div>
-      </div>
+      <PasswordLockScreen
+        featureName="Loyalty & Customer Audit"
+        unlockButtonText="Unlock Loyalty Audit"
+        accent="indigo"
+        onBack={onBack}
+        onUnlock={() => setIsAuthenticated(true)}
+      />
     );
   }
 

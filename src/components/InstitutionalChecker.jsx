@@ -1,4 +1,5 @@
 import React, { useState, useMemo, useEffect } from "react";
+import PasswordLockScreen from "./PasswordLockScreen";
 import { 
   Lock, 
   Search, 
@@ -441,77 +442,22 @@ export default function InstitutionalChecker({ onBack }) {
     }
   };
 
-  // PASSWORD LOCK SCREEN
+  // PASSWORD LOCK SCREEN (Master Password + Approved Fingerprint)
   if (!isUnlocked) {
     return (
-      <div className="min-h-[80vh] flex items-center justify-center p-4">
-        <motion.div 
-          initial={{ opacity: 0, scale: 0.9, y: 20 }}
-          animate={{ opacity: 1, scale: 1, y: 0 }}
-          className="w-full max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-8 shadow-2xl relative overflow-hidden"
-        >
-          <div className="absolute -top-20 -right-20 w-40 h-40 bg-blue-500/10 rounded-full blur-3xl" />
-
-          <div className="text-center space-y-4 mb-8">
-            <div className="w-16 h-16 bg-blue-600 text-white rounded-2xl mx-auto flex items-center justify-center shadow-lg shadow-blue-500/20">
-              <Lock className="w-8 h-8" />
-            </div>
-            <div>
-              <h2 className="text-2xl font-bold text-slate-900 dark:text-white">Institutional Offers</h2>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                Enter passcode to access institutional & bulk slab rates.
-              </p>
-            </div>
-          </div>
-
-          <form onSubmit={handleUnlock} className="space-y-5">
-            <div>
-              <label className="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-2">
-                Security Passcode
-              </label>
-              <div className="relative">
-                <input 
-                  type={showPassword ? "text" : "password"}
-                  value={passwordInput}
-                  onChange={(e) => setPasswordInput(e.target.value)}
-                  placeholder="Enter Passcode..."
-                  className="w-full px-4 py-3 bg-slate-50 dark:bg-slate-800/80 border border-slate-300 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white text-center text-lg font-mono tracking-widest focus:ring-2 focus:ring-blue-500 outline-none transition-all"
-                  autoFocus
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPassword(!showPassword)}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 p-1.5 text-slate-400 hover:text-slate-600"
-                >
-                  {showPassword ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
-                </button>
-              </div>
-              {passwordError && (
-                <p className="text-xs text-rose-500 mt-2 text-center flex items-center justify-center gap-1">
-                  <AlertCircle className="w-3.5 h-3.5" /> {passwordError}
-                </p>
-              )}
-            </div>
-
-            <button
-              type="submit"
-              className="w-full py-3 bg-blue-600 hover:bg-blue-700 text-white font-medium text-sm rounded-xl shadow-md transition-all flex items-center justify-center gap-2 cursor-pointer"
-            >
-              <ShieldCheck className="w-5 h-5" /> Unlock Portal
-            </button>
-
-            {onBack && (
-              <button
-                type="button"
-                onClick={onBack}
-                className="w-full py-2.5 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 font-medium text-xs rounded-xl transition-all flex items-center justify-center gap-1.5 cursor-pointer"
-              >
-                ← Back to Home
-              </button>
-            )}
-          </form>
-        </motion.div>
-      </div>
+      <PasswordLockScreen
+        featureName="Institutional Offers"
+        unlockButtonText="Unlock Portal"
+        accent="blue"
+        validPassword={masterPassword}
+        onBack={onBack}
+        onUnlock={() => {
+          setIsUnlocked(true);
+          try {
+            sessionStorage.removeItem("institutional_unlocked");
+          } catch (e) {}
+        }}
+      />
     );
   }
 

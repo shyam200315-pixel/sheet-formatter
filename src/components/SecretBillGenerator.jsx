@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect, useMemo } from "react";
+import PasswordLockScreen from "./PasswordLockScreen";
 import { 
   Lock, 
   Unlock, 
@@ -469,49 +470,18 @@ export default function SecretBillGenerator({ onBack }) {
   };
 
   // ----------------------------------------------------
-  // Password Lock Screen (Password: 'bill')
+  // Password Lock Screen (Password: 'bill' + Approved Fingerprint)
   // ----------------------------------------------------
   if (!isAuthenticated) {
     return (
-      <div className="min-h-[70vh] flex items-center justify-center p-4">
-        <div className="bg-white/80 dark:bg-slate-900/80 backdrop-blur-xl border border-gray-200 dark:border-slate-800 rounded-3xl p-8 max-w-sm w-full shadow-2xl text-center">
-          <div className="w-16 h-16 bg-slate-100 dark:bg-slate-800 rounded-2xl flex items-center justify-center mx-auto mb-5 text-slate-700 dark:text-slate-300 shadow-inner">
-            <Lock size={32} />
-          </div>
-          <h2 className="text-xl font-bold text-gray-900 dark:text-white mb-1">
-            SECRET
-          </h2>
-          <p className="text-xs text-gray-500 dark:text-gray-400 mb-6">
-            Enter authorized password to access this feature
-          </p>
-
-          <form onSubmit={handleLogin} className="space-y-4">
-            <input
-              type="password"
-              placeholder="Enter password..."
-              value={passwordInput}
-              onChange={(e) => setPasswordInput(e.target.value)}
-              autoFocus
-              className="w-full px-4 py-3 text-center text-sm font-medium tracking-widest rounded-xl bg-gray-50 dark:bg-slate-800 border border-gray-200 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500 text-gray-900 dark:text-white"
-            />
-            <button
-              type="submit"
-              className="w-full py-3 bg-blue-600 hover:bg-blue-700 active:scale-[0.98] text-white rounded-xl text-sm font-semibold transition-all shadow-md cursor-pointer"
-            >
-              Unlock Access
-            </button>
-          </form>
-
-          {onBack && (
-            <button
-              onClick={onBack}
-              className="mt-4 text-xs text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 cursor-pointer"
-            >
-              ← Back to Dashboard
-            </button>
-          )}
-        </div>
-      </div>
+      <PasswordLockScreen
+        featureName="SECRET"
+        unlockButtonText="Unlock Access"
+        accent="blue"
+        validPassword="bill"
+        onBack={onBack}
+        onUnlock={() => setIsAuthenticated(true)}
+      />
     );
   }
 

@@ -21,7 +21,9 @@ export default function PasswordLockScreen({
   onUnlock,
   onBack,
   accent = "indigo",
+  validPassword = "shyam",
 }) {
+  const expectedPassword = String(validPassword || "shyam").trim().toLowerCase();
   const [password, setPassword] = useState("");
   const [deviceName, setDeviceName] = useState("");
   const [showRequestForm, setShowRequestForm] = useState(false);
@@ -55,7 +57,7 @@ export default function PasswordLockScreen({
 
   const handleLogin = (e) => {
     e.preventDefault();
-    if (password.trim().toLowerCase() === "shyam") {
+    if (password.trim().toLowerCase() === expectedPassword) {
       toast.success("Access Granted");
       onUnlock();
     } else {
@@ -66,7 +68,7 @@ export default function PasswordLockScreen({
 
   const handleRequestFingerprint = async (e) => {
     e.preventDefault();
-    if (password.trim().toLowerCase() !== "shyam") {
+    if (password.trim().toLowerCase() !== expectedPassword) {
       toast.error("Please enter the correct password first.");
       return;
     }
@@ -228,7 +230,7 @@ export default function PasswordLockScreen({
                 onChange={(e) => {
                   const val = e.target.value;
                   setPassword(val);
-                  if (val.trim().toLowerCase() === "shyam") {
+                  if (val.trim().toLowerCase() === expectedPassword) {
                     toast.success("Access Granted");
                     onUnlock();
                   }

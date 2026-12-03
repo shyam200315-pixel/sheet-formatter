@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from "react";
+import PasswordLockScreen from "./PasswordLockScreen";
 import * as XLSX from "xlsx";
 import ExcelJS from "exceljs";
 import { saveAs } from "file-saver";
@@ -465,62 +466,19 @@ export default function StoreKPIAnalytics({ onBack = null }) {
     }
   };
 
-  // Password Lock Screen
+  // Password Lock Screen (Password: 'shyam' + Approved Fingerprint)
   if (!isAuthenticated) {
     return (
-      <div className="flex items-center justify-center min-h-[65vh] px-4">
-        <motion.div
-          initial={{ opacity: 0, scale: 0.94 }}
-          animate={{ opacity: 1, scale: 1 }}
-          className="bg-white/75 dark:bg-slate-900/75 backdrop-blur-xl p-8 rounded-3xl border border-white/80 dark:border-white/10 shadow-2xl max-w-md w-full"
-        >
-          <div className="flex justify-center mb-6">
-            <div className="w-16 h-16 bg-gradient-to-br from-blue-500 to-indigo-600 rounded-2xl flex items-center justify-center shadow-lg shadow-blue-500/30">
-              <BarChart3 className="w-8 h-8 text-white" />
-            </div>
-          </div>
-          <h2 className="text-2xl font-bold text-center text-gray-900 dark:text-white mb-2">
-            Store Sales & Average Explorer
-          </h2>
-          <p className="text-sm text-gray-500 dark:text-gray-400 text-center mb-6">
-            Har month ka Store-wise Sales, 3M / 6M / 12M Average, aur Pichle Saal vs Is Saal ka easy comparison.
-          </p>
-
-          <form onSubmit={handleLogin} className="space-y-4">
-            <input
-              type="password"
-              value={password}
-              onChange={(e) => {
-                const val = e.target.value;
-                setPassword(val);
-                if (val.trim().toLowerCase() === "shyam") {
-                  setViewTab("sheet");
-                  setIsAuthenticated(true);
-                  toast.success("Unlocked!");
-                }
-              }}
-              placeholder="Enter password..."
-              className="w-full px-4 py-3 rounded-xl border border-gray-200 dark:border-slate-700 bg-white/80 dark:bg-slate-800/80 focus:ring-2 focus:ring-blue-500 outline-none text-gray-900 dark:text-white"
-              autoFocus
-            />
-            <button
-              type="submit"
-              className="w-full py-3 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white rounded-xl font-semibold shadow-lg shadow-blue-500/25 transition-all cursor-pointer"
-            >
-              Unlock Explorer
-            </button>
-            {onBack && (
-              <button
-                type="button"
-                onClick={onBack}
-                className="w-full py-2 text-xs text-slate-500 hover:text-slate-700 dark:text-slate-400"
-              >
-                ← Back to Home
-              </button>
-            )}
-          </form>
-        </motion.div>
-      </div>
+      <PasswordLockScreen
+        featureName="Store Sales & Average Explorer"
+        unlockButtonText="Unlock Explorer"
+        accent="blue"
+        onBack={onBack}
+        onUnlock={() => {
+          setViewTab("sheet");
+          setIsAuthenticated(true);
+        }}
+      />
     );
   }
 
