@@ -15,7 +15,9 @@ import {
   Download,
   Calendar,
   Trash2,
-  Lock
+  Lock,
+  AlertTriangle,
+  X
 } from "lucide-react";
 import { saveStockToCloud, loadStockFromCloud, clearStockFromCloud, subscribeToStockUpdates } from "../firebaseConfig";
 import * as XLSX from "xlsx";
@@ -192,6 +194,7 @@ export default function StockAnalyzer() {
   const [isSyncingCloud, setIsSyncingCloud] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
   const [stockMeta, setStockMeta] = useState({ fileName: null, uploadedAt: null });
+  const [showDeleteConfirmModal, setShowDeleteConfirmModal] = useState(false);
   const [selectedStores, setSelectedStores] = useState([]);
   const [selectedCategories, setSelectedCategories] = useState([]);
   const [selectedStateFilter, setSelectedStateFilter] = useState("All States");
@@ -859,21 +862,14 @@ export default function StockAnalyzer() {
         </div>
 
         <div className="flex items-center gap-2">
-          <input
-            type="file"
-            accept=".xlsx, .xls"
-            className="hidden"
-            id="stock-replace-upload"
-            ref={fileInputRef}
-            onChange={handleFileUpload}
-          />
-          <label
-            htmlFor="stock-replace-upload"
+          <button
+            type="button"
+            onClick={() => setShowDeleteConfirmModal(true)}
             className="flex items-center gap-2 px-4 py-2 rounded-lg bg-[#1a73e8] hover:bg-[#1557b0] text-white text-sm font-medium cursor-pointer shadow-sm transition-colors"
           >
             <UploadCloud size={16} />
             Upload New Stock
-          </label>
+          </button>
           <button
             onClick={handleReset}
             className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white/60 dark:bg-slate-800/60 hover:bg-red-50 dark:hover:bg-red-900/30 text-red-600 dark:text-red-400 border border-red-200 dark:border-red-800/40 text-sm font-medium transition-colors"
@@ -884,6 +880,57 @@ export default function StockAnalyzer() {
           </button>
         </div>
       </div>
+
+      {/* Delete Old Stock Confirmation Modal */}
+      {showDeleteConfirmModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm px-4">
+          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-gray-200 dark:border-slate-700 shadow-2xl max-w-md w-full p-6 animate-in fade-in zoom-in-95 duration-200">
+            <div className="flex items-start justify-between mb-4">
+              <div className="flex items-center gap-3">
+                <div className="p-2.5 rounded-xl bg-amber-100 dark:bg-amber-900/40 text-amber-600 dark:text-amber-400">
+                  <AlertTriangle size={22} />
+                </div>
+                <h3 className="text-lg font-semibold text-gray-900 dark:text-white">
+                  Purani File Delete Karein
+                </h3>
+              </div>
+              <button
+                onClick={() => setShowDeleteConfirmModal(false)}
+                className="p-1 rounded-lg text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-slate-800 transition-colors"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <p className="text-sm text-gray-600 dark:text-gray-300 mb-6 leading-relaxed">
+              Nayi stock file upload karne se pehle purani stock file ko database se <strong>delete</strong> karna zaroori hai, taaki kuch bhi double count na ho.
+              <br /><br />
+              Delete karne ke baad aap nayi file upload kar payenge.
+            </p>
+
+            <div className="flex items-center justify-end gap-3">
+              <button
+                type="button"
+                onClick={() => setShowDeleteConfirmModal(false)}
+                className="px-4 py-2 rounded-xl text-sm font-medium text-gray-700 dark:text-gray-300 bg-gray-100 dark:bg-slate-800 hover:bg-gray-200 dark:hover:bg-slate-700 transition-colors"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  setShowDeleteConfirmModal(false);
+                  await handleReset();
+                }}
+                className="flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold text-white bg-red-600 hover:bg-red-700 shadow-sm transition-colors"
+              >
+                <Trash2 size={15} />
+                Delete Old Data
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Filters */}
       <div className="google-card p-4 mb-8 bg-white/60 dark:bg-slate-800/60 backdrop-blur-[28px] backdrop-saturate-[120%] border-white/80 shadow-[0_8px_32px_rgba(0,0,0,0.04)] shadow-sm grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 items-end relative z-30">

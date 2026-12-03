@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useEffect } from "react";
 import toast from "react-hot-toast";
 import { 
   TrendingUp, 
@@ -38,6 +38,7 @@ import {
 import { MASTER_STORES, normalizeStoreName, getKnownStores, saveKnownStores } from "../helpers";
 
 import { getStoreTargetValue } from "../targetManager";
+import { loadStockFromCloud, subscribeToStockUpdates } from "../firebaseConfig";
 
 export const STORE_TARGETS = {
   // Maharashtra (10 stores)
@@ -118,6 +119,55 @@ export default function DashboardView({
   const [scrapValue, setScrapValue] = useState(null);
   const [mpScrapValue, setMpScrapValue] = useState(null);
   const [isUploadingScrap, setIsUploadingScrap] = useState(false);
+
+  // Auto-load Scrap count from Stock Analyzer database
+  useEffect(() => {
+    const syncScrapFromCloud = async () => {
+      try {
+        const records = await loadStockFromCloud();
+        if (!Array.isArray(records) || records.length === 0) {
+          setScrapValue(null);
+          setMpScrapValue(null);
+          return;
+        }
+        let totalScrap = 0;
+        let mpScrap = 0;
+        for (const row of records) {
+          const branchName = String(row.branch || "").trim().toUpperCase();
+          if (
+            !branchName ||
+            branchName === "TOTAL" ||
+            branchName === "TOTALS" ||
+            branchName.includes("GRAND TOTAL") ||
+            branchName.includes("SUB TOTAL") ||
+            branchName.includes("SUBTOTAL")
+          ) {
+            continue;
+          }
+          const mainProduct = String(row.mainProduct || "").trim().toUpperCase();
+          if (mainProduct === "SCRAP") {
+            const stock = Number(row.stock);
+            if (!isNaN(stock)) {
+              totalScrap += stock;
+              if (branchName.includes("WMP")) {
+                mpScrap += stock;
+              }
+            }
+          }
+        }
+        setScrapValue(totalScrap);
+        setMpScrapValue(mpScrap);
+      } catch (err) {
+        console.warn("Auto-load scrap from DB failed:", err);
+      }
+    };
+
+    syncScrapFromCloud();
+    const unsub = subscribeToStockUpdates(() => {
+      syncScrapFromCloud();
+    });
+    return () => unsub();
+  }, []);
   const [isCapturing, setIsCapturing] = useState(false);
   const [detailedStateFilter, setDetailedStateFilter] = useState("ALL");
   const tableRef = React.useRef(null);
