@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo, useRef } from "react";
 import toast from "react-hot-toast";
 import ExcelJS from "exceljs";
 import { saveAs } from "file-saver";
@@ -13,6 +13,7 @@ import {
   AlertTriangle,
   Database,
   TrendingUp,
+  ChevronDown,
 } from "lucide-react";
 import PasswordLockScreen from "./PasswordLockScreen";
 import {
@@ -24,6 +25,121 @@ import {
 } from "../helpers";
 import { loadStockFromCloud, subscribeToStockUpdates } from "../firebaseConfig";
 
+function StoreMultiSelect({ options, selected, onChange }) {
+  const [isOpen, setIsOpen] = useState(false);
+  const [search, setSearch] = useState("");
+  const dropdownRef = useRef(null);
+
+  useEffect(() => {
+    function handleClickOutside(event) {
+      if (dropdownRef.current && !dropdownRef.current.contains(event.target)) {
+        setIsOpen(false);
+      }
+    }
+    document.addEventListener("mousedown", handleClickOutside);
+    return () => document.removeEventListener("mousedown", handleClickOutside);
+  }, []);
+
+  const filteredOptions = useMemo(() => {
+    if (!search.trim()) return options;
+    return options.filter((opt) => opt.toLowerCase().includes(search.toLowerCase()));
+  }, [options, search]);
+
+  const toggleOption = (opt) => {
+    const cleanSelected = selected.filter((s) => s !== "__NONE__");
+    if (selected.length === 0) {
+      const newSel = options.filter((o) => o !== opt);
+      onChange(newSel);
+    } else if (cleanSelected.includes(opt)) {
+      const newSel = cleanSelected.filter((s) => s !== opt);
+      onChange(newSel.length === 0 ? ["__NONE__"] : newSel);
+    } else {
+      const newSel = [...cleanSelected, opt];
+      onChange(newSel.length === options.length ? [] : newSel);
+    }
+  };
+
+  const getDisplayText = () => {
+    if (selected.length === 0) return `All Stores (${options.length})`;
+    if (selected.length === 1 && selected[0] === "__NONE__") return "0 Selected";
+    if (selected.length === 1) return selected[0];
+    return `${selected.length} Stores Selected`;
+  };
+
+  return (
+    <div className="w-full relative" ref={dropdownRef}>
+      <label className="text-xs font-medium text-gray-500 dark:text-gray-400 mb-1 block">
+        Stores (Multi-Select)
+      </label>
+      <button
+        type="button"
+        onClick={() => setIsOpen(!isOpen)}
+        className="w-full flex items-center justify-between rounded-xl bg-white dark:bg-slate-900 border border-gray-200 dark:border-slate-700 px-3 py-2 text-xs font-medium text-gray-900 dark:text-white outline-none cursor-pointer text-left"
+      >
+        <span className="truncate pr-2">{getDisplayText()}</span>
+        <ChevronDown size={14} className={`shrink-0 text-gray-400 transition-transform ${isOpen ? "rotate-180" : ""}`} />
+      </button>
+
+      {isOpen && (
+        <div className="absolute left-0 right-0 mt-1.5 bg-white dark:bg-slate-800 border border-gray-200 dark:border-slate-700 rounded-xl shadow-2xl z-50 p-2 max-h-72 flex flex-col">
+          <div className="relative mb-2">
+            <input
+              type="text"
+              placeholder="Search store..."
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              className="w-full bg-gray-50 dark:bg-slate-900 border border-gray-200 dark:border-slate-700 rounded-lg pl-7 pr-2.5 py-1.5 text-xs text-gray-900 dark:text-white outline-none"
+            />
+            <Search size={12} className="absolute left-2.5 top-2 text-gray-400" />
+          </div>
+          <div className="flex justify-between items-center px-1 pb-1.5 mb-1 border-b border-gray-100 dark:border-slate-700 text-[11px] font-semibold">
+            <button
+              type="button"
+              onClick={() => { onChange([]); setSearch(""); }}
+              className="text-[#1a73e8] hover:underline cursor-pointer"
+            >
+              Select All ({options.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => { onChange(["__NONE__"]); setSearch(""); }}
+              className="text-gray-500 hover:text-gray-700 dark:text-gray-400 cursor-pointer"
+            >
+              Clear All
+            </button>
+          </div>
+          <div className="overflow-y-auto flex-1 space-y-0.5 pr-1">
+            {filteredOptions.length === 0 ? (
+              <div className="text-[11px] text-center py-3 text-gray-400">No matching stores</div>
+            ) : (
+              filteredOptions.map((opt) => {
+                const isChecked = selected.length === 0 || (selected[0] !== "__NONE__" && selected.includes(opt));
+                return (
+                  <div
+                    key={opt}
+                    onClick={() => toggleOption(opt)}
+                    className="flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-gray-100 dark:hover:bg-slate-700/60 cursor-pointer text-xs select-none"
+                  >
+                    <input
+                      type="checkbox"
+                      checked={isChecked}
+                      readOnly
+                      className="pointer-events-none rounded border-gray-300 text-[#1a73e8]"
+                    />
+                    <span className={`truncate flex-1 ${isChecked ? "font-medium text-gray-900 dark:text-white" : "text-gray-500 dark:text-gray-400"}`}>
+                      {opt}
+                    </span>
+                  </div>
+                );
+              })
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function SuggestiveStock({ onBack }) {
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [salesRows, setSalesRows] = useState([]);
@@ -32,7 +148,7 @@ export default function SuggestiveStock({ onBack }) {
   const [isRefreshing, setIsRefreshing] = useState(false);
 
   // Filters & Tuning
-  const [selectedStore, setSelectedStore] = useState("ALL");
+  const [selectedStores, setSelectedStores] = useState([]); // [] = All Stores
   const [windowDays, setWindowDays] = useState(60); // 30 | 60 | 90 | 0 (All)
   const [maxStockThreshold, setMaxStockThreshold] = useState(2); // 0 | 1 | 2 | 3 | 5
   const [targetCoverDays, setTargetCoverDays] = useState(15); // 15 | 30
@@ -211,10 +327,11 @@ export default function SuggestiveStock({ onBack }) {
     const sortedStores = Array.from(storeNamesSet).sort();
     const searchLower = searchTerm.trim().toLowerCase();
 
-    // 4. Compute Top 10 Suggestive Stock per store
+    // 4. Compute Top 10 Suggestive Stock per store (Req Qty capped at max 6)
     const results = [];
     for (const store of sortedStores) {
-      if (selectedStore !== "ALL" && store !== selectedStore) continue;
+      if (selectedStores.includes("__NONE__")) continue;
+      if (selectedStores.length > 0 && !selectedStores.includes(store)) continue;
 
       const storeSalesMap = salesByStore.get(store);
       if (!storeSalesMap) continue;
@@ -243,7 +360,7 @@ export default function SuggestiveStock({ onBack }) {
 
         const dailyRate = item.soldQty / Math.max(1, calcDays);
         const desiredQty = Math.ceil(dailyRate * targetCoverDays);
-        const suggestedQty = Math.max(1, desiredQty - Math.max(0, currentStock));
+        const suggestedQty = Math.min(6, Math.max(1, desiredQty - Math.max(0, currentStock)));
 
         candidates.push({
           ...item,
@@ -277,7 +394,7 @@ export default function SuggestiveStock({ onBack }) {
       latestSalesDate: maxDate,
       effectiveDays: calcDays,
     };
-  }, [salesRows, stockRows, selectedStore, windowDays, maxStockThreshold, targetCoverDays, searchTerm]);
+  }, [salesRows, stockRows, selectedStores, windowDays, maxStockThreshold, targetCoverDays, searchTerm]);
 
   const handleExportExcel = async () => {
     if (!storeSuggestions.length) {
@@ -286,17 +403,19 @@ export default function SuggestiveStock({ onBack }) {
     }
 
     const workbook = new ExcelJS.Workbook();
-    const sheet = workbook.addWorksheet("Top 10 Suggestive Stock");
+    const sheet = workbook.addWorksheet("Suggestive Stock");
 
     sheet.columns = [
-      { header: "Store Name", key: "store", width: 30 },
-      { header: "Rank", key: "rank", width: 8 },
-      { header: "Item Code", key: "code", width: 16 },
-      { header: "Item Description", key: "desc", width: 42 },
-      { header: "Category", key: "category", width: 20 },
-      { header: `Sold Qty (${effectiveDays}D)`, key: "soldQty", width: 15 },
-      { header: "Current Stock", key: "currentStock", width: 15 },
-      { header: `Suggested Send (${targetCoverDays}D)`, key: "suggestedQty", width: 20 },
+      { header: "Date", key: "date", width: 13 },
+      { header: "State", key: "state", width: 8 },
+      { header: "STORE CODE", key: "storeCode", width: 14 },
+      { header: "Store Name", key: "storeName", width: 24 },
+      { header: "ITEM CODE", key: "code", width: 15 },
+      { header: "ITEM DESCRIPTION", key: "desc", width: 42 },
+      { header: "Category", key: "category", width: 22 },
+      { header: "Req Qty", key: "reqQty", width: 12 },
+      { header: "Available Stock", key: "currentStock", width: 16 },
+      { header: "L8M Sale", key: "soldQty", width: 12 },
     ];
 
     sheet.getRow(1).eachCell((cell) => {
@@ -311,17 +430,27 @@ export default function SuggestiveStock({ onBack }) {
       };
     });
 
+    const today = new Date();
+    const formattedDate = `${String(today.getDate()).padStart(2, "0")}-${String(today.getMonth() + 1).padStart(2, "0")}-${today.getFullYear()}`;
+
     for (const group of storeSuggestions) {
-      group.items.forEach((item, idx) => {
+      const parts = group.store.split("-").map((s) => s.trim());
+      const storeCode = parts[0] || "";
+      const storeName = parts.length > 1 ? parts[parts.length - 1] : group.store;
+      const state = storeCode.length >= 3 ? storeCode.substring(1, 3).toUpperCase() : "";
+
+      group.items.forEach((item) => {
         const row = sheet.addRow({
-          store: group.store,
-          rank: idx + 1,
+          date: formattedDate,
+          state,
+          storeCode,
+          storeName,
           code: item.code,
           desc: item.desc,
           category: item.category,
-          soldQty: item.soldQty,
+          reqQty: item.suggestedQty,
           currentStock: item.currentStock,
-          suggestedQty: item.suggestedQty,
+          soldQty: item.soldQty,
         });
         row.eachCell((cell, colNumber) => {
           cell.border = {
@@ -332,7 +461,7 @@ export default function SuggestiveStock({ onBack }) {
           };
           cell.alignment = {
             vertical: "middle",
-            horizontal: colNumber === 1 || colNumber === 4 ? "left" : "center",
+            horizontal: colNumber === 4 || colNumber === 6 ? "left" : "center",
           };
         });
       });
@@ -436,24 +565,12 @@ export default function SuggestiveStock({ onBack }) {
       ) : (
         <>
           {/* Filter Bar */}
-          <div className="bg-white/75 dark:bg-slate-800/75 backdrop-blur-xl rounded-2xl border border-white/80 dark:border-slate-700 p-4 mb-6 shadow-sm grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
-            <div>
-              <label className="text-xs font-medium text-gray-500 dark:text-gray-400 mb-1 block">
-                Store
-              </label>
-              <select
-                value={selectedStore}
-                onChange={(e) => setSelectedStore(e.target.value)}
-                className="w-full rounded-xl bg-white dark:bg-slate-900 border border-gray-200 dark:border-slate-700 px-3 py-2 text-xs font-medium text-gray-900 dark:text-white outline-none"
-              >
-                <option value="ALL">All Stores ({storeList.length})</option>
-                {storeList.map((st) => (
-                  <option key={st} value={st}>
-                    {st}
-                  </option>
-                ))}
-              </select>
-            </div>
+          <div className="bg-white/75 dark:bg-slate-800/75 backdrop-blur-xl rounded-2xl border border-white/80 dark:border-slate-700 p-4 mb-6 shadow-sm grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 relative z-30">
+            <StoreMultiSelect
+              options={storeList}
+              selected={selectedStores}
+              onChange={setSelectedStores}
+            />
 
             <div>
               <label className="text-xs font-medium text-gray-500 dark:text-gray-400 mb-1 block">
