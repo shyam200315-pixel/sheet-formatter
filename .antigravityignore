@@ -1,0 +1,27 @@
+# Dependencies (728+ MB combined)
+node_modules/
+backend/node_modules/
+
+# Build artifacts & caches
+dist/
+dist-ssr/
+backend/dist/
+*.tsbuildinfo
+
+# Large generated/seed JSON data files (>9 MB combined, >2.3M tokens)
+output.json
+public/seed_sales.json
+public/mrp_data.json
+public/master.json
+src/institutionalOffers.json
+
+# Databases, lockfiles, logs, and scratch files
+*.sqlite
+*.sqlite3
+package-lock.json
+backend/package-lock.json
+scratch/
+*.log
+
+# Version control
+.git/
