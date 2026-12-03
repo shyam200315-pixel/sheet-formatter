@@ -40,6 +40,7 @@ let targetListeners = [];
 let deadStockListeners = [];
 let loyaltyListeners = [];
 let stockListeners = [];
+let biometricListeners = [];
 
 export function subscribeToTargetUpdates(listener) {
   targetListeners.push(listener);
@@ -69,6 +70,13 @@ export function subscribeToStockUpdates(listener) {
   };
 }
 
+export function subscribeToBiometricUpdates(listener) {
+  biometricListeners.push(listener);
+  return () => {
+    biometricListeners = biometricListeners.filter(l => l !== listener);
+  };
+}
+
 export function subscribeToCloudUpdates(onUpdate) {
   const eventSource = new EventSource(`${API_BASE}/updates`);
   eventSource.onmessage = (event) => {
@@ -90,6 +98,10 @@ export function subscribeToCloudUpdates(onUpdate) {
       } else if (parsedData.type === 'stock_update') {
         stockListeners.forEach(listener => {
           try { listener(parsedData.data); } catch (err) { console.warn("Stock listener error:", err); }
+        });
+      } else if (parsedData.type === 'biometric_update') {
+        biometricListeners.forEach(listener => {
+          try { listener(parsedData.data); } catch (err) { console.warn("Biometric listener error:", err); }
         });
       } else if (parsedData.type === 'update') {
         onUpdate();
@@ -619,6 +631,64 @@ export async function clearStockFromCloud() {
     console.warn("Stock Cloud Clear Warning:", e.message);
     return false;
   }
+}
+
+export async function requestBiometricAccess(deviceId, deviceName) {
+  const response = await fetch(`${API_BASE}/biometric/request`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ deviceId, deviceName }),
+  });
+  if (!response.ok) {
+    throw new Error(`Request failed: ${await response.text()}`);
+  }
+  return await response.json();
+}
+
+export async function getBiometricStatus(deviceId) {
+  try {
+    const response = await fetch(`${API_BASE}/biometric/status/${encodeURIComponent(deviceId)}`, {
+      method: 'GET',
+      cache: 'no-store',
+    });
+    if (!response.ok) return { status: 'none', deviceName: null };
+    return await response.json();
+  } catch (e) {
+    console.warn("Biometric status warning:", e.message);
+    return { status: 'none', deviceName: null };
+  }
+}
+
+export async function getBiometricDevices() {
+  const response = await fetch(`${API_BASE}/biometric/devices`, {
+    method: 'GET',
+    cache: 'no-store',
+  });
+  if (!response.ok) return [];
+  return await response.json();
+}
+
+export async function approveBiometricDevice(deviceId) {
+  const response = await fetch(`${API_BASE}/biometric/approve/${encodeURIComponent(deviceId)}`, {
+    method: 'POST',
+  });
+  if (!response.ok) throw new Error("Failed to approve device");
+  return await response.json();
+}
+
+export async function rejectBiometricDevice(deviceId) {
+  const response = await fetch(`${API_BASE}/biometric/reject/${encodeURIComponent(deviceId)}`, {
+    method: 'POST',
+  });
+  if (!response.ok) throw new Error("Failed to reject device");
+  return await response.json();
+}
+
+export async function deleteBiometricDevice(deviceId) {
+  const response = await fetch(`${API_BASE}/biometric/${encodeURIComponent(deviceId)}`, {
+    method: 'DELETE',
+  });
+  return response.ok;
 }
 
 // Dummy exports to prevent crashes if other files imported Firebase specific stuff

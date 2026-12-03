@@ -1,4 +1,19 @@
 const CRED_STORAGE_KEY = "shyam_biometric_cred_id";
+const DEVICE_ID_KEY = "shyam_device_id";
+
+export function getOrCreateDeviceId() {
+  if (typeof window === "undefined") return "server";
+  let id = localStorage.getItem(DEVICE_ID_KEY);
+  if (!id) {
+    if (window.crypto && typeof window.crypto.randomUUID === "function") {
+      id = window.crypto.randomUUID();
+    } else {
+      id = `dev_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+    }
+    localStorage.setItem(DEVICE_ID_KEY, id);
+  }
+  return id;
+}
 
 function bufferToBase64Url(buffer) {
   const bytes = new Uint8Array(buffer);

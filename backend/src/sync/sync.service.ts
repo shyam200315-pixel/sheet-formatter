@@ -6,6 +6,7 @@ import { TargetSetting } from './entities/target.entity.js';
 import { DeadStockRecord } from './entities/deadstock.entity.js';
 import { LoyaltyAuditRecord } from './entities/loyalty.entity.js';
 import { StockRecord } from './entities/stock.entity.js';
+import { BiometricDevice } from './entities/biometric.entity.js';
 import { CACHE_MANAGER } from '@nestjs/cache-manager';
 import type { Cache } from 'cache-manager';
 import { Subject } from 'rxjs';
@@ -43,6 +44,8 @@ export class SyncService implements OnApplicationBootstrap {
     private loyaltyRepository: Repository<LoyaltyAuditRecord>,
     @InjectRepository(StockRecord)
     private stockRepository: Repository<StockRecord>,
+    @InjectRepository(BiometricDevice)
+    private biometricRepository: Repository<BiometricDevice>,
     @Inject(CACHE_MANAGER) private cacheManager: Cache
   ) {}
 
@@ -991,5 +994,63 @@ export class SyncService implements OnApplicationBootstrap {
     await this.cacheManager.del('stock_data');
     this.updates$.next({ type: 'stock_update' });
     return { success: true, count: 0 };
+  }
+
+  // ==========================================
+  // BIOMETRIC DEVICE APPROVAL METHODS
+  // ==========================================
+
+  async requestBiometricDevice(deviceId: string, deviceName: string) {
+    const existing = await this.biometricRepository.findOne({ where: { deviceId } });
+    if (existing) {
+      if (existing.status === 'approved') {
+        return existing;
+      }
+      existing.deviceName = deviceName.trim();
+      existing.status = 'pending';
+      const saved = await this.biometricRepository.save(existing);
+      this.updates$.next({ type: 'biometric_update' });
+      return saved;
+    }
+
+    const created = this.biometricRepository.create({
+      deviceId,
+      deviceName: deviceName.trim(),
+      status: 'pending',
+    });
+    const saved = await this.biometricRepository.save(created);
+    this.updates$.next({ type: 'biometric_update' });
+    return saved;
+  }
+
+  async getBiometricDeviceStatus(deviceId: string) {
+    const device = await this.biometricRepository.findOne({ where: { deviceId } });
+    if (!device) {
+      return { status: 'none', deviceName: null };
+    }
+    return { status: device.status, deviceName: device.deviceName, updatedAt: device.updatedAt };
+  }
+
+  async getBiometricDevices() {
+    return this.biometricRepository.find({
+      order: { createdAt: 'DESC' },
+    });
+  }
+
+  async updateBiometricDeviceStatus(deviceId: string, status: 'approved' | 'rejected') {
+    const device = await this.biometricRepository.findOne({ where: { deviceId } });
+    if (!device) {
+      throw new NotFoundException(`Device ${deviceId} not found`);
+    }
+    device.status = status;
+    const saved = await this.biometricRepository.save(device);
+    this.updates$.next({ type: 'biometric_update' });
+    return saved;
+  }
+
+  async deleteBiometricDevice(deviceId: string) {
+    await this.biometricRepository.delete({ deviceId });
+    this.updates$.next({ type: 'biometric_update' });
+    return { success: true };
   }
 }

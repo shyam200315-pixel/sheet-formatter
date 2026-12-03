@@ -146,6 +146,40 @@ export class SyncController {
     return this.syncService.clearStockData();
   }
 
+  // Biometric Device Approval Endpoints
+  @Post('biometric/request')
+  async requestBiometricAccess(@Body() body: { deviceId: string; deviceName: string }) {
+    if (!body || !body.deviceId || !body.deviceName) {
+      throw new Error("Invalid payload: 'deviceId' and 'deviceName' are required.");
+    }
+    return this.syncService.requestBiometricDevice(body.deviceId, body.deviceName);
+  }
+
+  @Get('biometric/status/:deviceId')
+  async getBiometricStatus(@Param('deviceId') deviceId: string) {
+    return this.syncService.getBiometricDeviceStatus(decodeURIComponent(deviceId));
+  }
+
+  @Get('biometric/devices')
+  async getBiometricDevices() {
+    return this.syncService.getBiometricDevices();
+  }
+
+  @Post('biometric/approve/:deviceId')
+  async approveBiometricDevice(@Param('deviceId') deviceId: string) {
+    return this.syncService.updateBiometricDeviceStatus(decodeURIComponent(deviceId), 'approved');
+  }
+
+  @Post('biometric/reject/:deviceId')
+  async rejectBiometricDevice(@Param('deviceId') deviceId: string) {
+    return this.syncService.updateBiometricDeviceStatus(decodeURIComponent(deviceId), 'rejected');
+  }
+
+  @Delete('biometric/:deviceId')
+  async deleteBiometricDevice(@Param('deviceId') deviceId: string) {
+    return this.syncService.deleteBiometricDevice(decodeURIComponent(deviceId));
+  }
+
   
   @Get('storage')
   async getStorageStats() {

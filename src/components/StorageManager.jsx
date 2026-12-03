@@ -17,7 +17,10 @@ import {
   ChevronUp,
   Clock,
   Sparkles,
-  Lock
+  Lock,
+  Fingerprint,
+  Check,
+  X
 } from "lucide-react";
 import toast from "react-hot-toast";
 import {
@@ -34,7 +37,14 @@ import {
   formatDateDisplay,
   parseBillDate
 } from "../helpers";
-import { clearStockFromCloud } from "../firebaseConfig";
+import {
+  clearStockFromCloud,
+  getBiometricDevices,
+  approveBiometricDevice,
+  rejectBiometricDevice,
+  deleteBiometricDevice,
+  subscribeToBiometricUpdates
+} from "../firebaseConfig";
 import PasswordLockScreen from "./PasswordLockScreen";
 
 export default function StorageManager({ onBack }) {
@@ -43,6 +53,7 @@ export default function StorageManager({ onBack }) {
   const [password, setPassword] = useState("");
 
   const [stats, setStats] = useState(null);
+  const [biometricDevices, setBiometricDevices] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [expandedFeature, setExpandedFeature] = useState("historical-sales");
@@ -96,9 +107,23 @@ export default function StorageManager({ onBack }) {
     toast("Storage Manager Locked", { icon: "🔒" });
   };
 
+  const fetchBiometricDevices = async () => {
+    try {
+      const devices = await getBiometricDevices();
+      if (Array.isArray(devices)) setBiometricDevices(devices);
+    } catch (e) {
+      console.warn("Failed to fetch biometric devices:", e);
+    }
+  };
+
   useEffect(() => {
     if (isAuthenticated) {
       fetchStats();
+      fetchBiometricDevices();
+      const unsub = subscribeToBiometricUpdates(() => {
+        fetchBiometricDevices();
+      });
+      return () => unsub();
     }
   }, [isAuthenticated]);
 
@@ -954,6 +979,120 @@ export default function StorageManager({ onBack }) {
           <span className="text-xs font-semibold px-3 py-1 bg-emerald-50 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300 rounded-full border border-emerald-200 dark:border-emerald-800 self-end sm:self-center">
             Active Settings Synced
           </span>
+        </div>
+
+        {/* Feature: Fingerprint Device Approvals */}
+        <div className="bg-white/80 dark:bg-slate-900/80 rounded-2xl border border-gray-200 dark:border-slate-800 p-6 shadow-sm">
+          <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 mb-4">
+            <div className="flex items-center gap-3">
+              <div className="p-3 bg-indigo-100 dark:bg-indigo-950 text-indigo-600 dark:text-indigo-400 rounded-xl">
+                <Fingerprint size={24} />
+              </div>
+              <div>
+                <div className="flex items-center gap-2">
+                  <h3 className="text-base font-bold text-gray-900 dark:text-white">
+                    Fingerprint Device Approvals
+                  </h3>
+                  {biometricDevices.filter(d => d.status === "pending").length > 0 && (
+                    <span className="px-2 py-0.5 rounded-full text-xs font-semibold bg-amber-100 text-amber-700 dark:bg-amber-900/60 dark:text-amber-300">
+                      {biometricDevices.filter(d => d.status === "pending").length} Pending
+                    </span>
+                  )}
+                </div>
+                <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
+                  Approve or revoke which phones/devices can unlock restricted tools using Fingerprint / Biometrics.
+                </p>
+              </div>
+            </div>
+          </div>
+
+          {biometricDevices.length === 0 ? (
+            <div className="text-xs text-gray-400 text-center py-6 border border-dashed border-gray-200 dark:border-slate-700 rounded-xl">
+              No fingerprint device requests yet.
+            </div>
+          ) : (
+            <div className="divide-y divide-gray-100 dark:divide-slate-800 border border-gray-200 dark:border-slate-700 rounded-xl overflow-hidden">
+              {biometricDevices.map((dev) => (
+                <div
+                  key={dev.deviceId}
+                  className="p-3.5 bg-white/50 dark:bg-slate-900/50 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                >
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <span className="text-sm font-semibold text-gray-900 dark:text-white">
+                        {dev.deviceName}
+                      </span>
+                      <span
+                        className={`text-[11px] font-semibold px-2 py-0.5 rounded-full capitalize ${
+                          dev.status === "approved"
+                            ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300"
+                            : dev.status === "pending"
+                            ? "bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300"
+                            : "bg-red-100 text-red-700 dark:bg-red-950 dark:text-red-300"
+                        }`}
+                      >
+                        {dev.status}
+                      </span>
+                    </div>
+                    <div className="text-[11px] text-gray-400 mt-0.5">
+                      Requested: {new Date(dev.createdAt).toLocaleString("en-IN", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", hour12: true })}
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2 self-end sm:self-center">
+                    {dev.status !== "approved" && (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          try {
+                            await approveBiometricDevice(dev.deviceId);
+                            toast.success(`${dev.deviceName} approved!`);
+                            fetchBiometricDevices();
+                          } catch {
+                            toast.error("Failed to approve device");
+                          }
+                        }}
+                        className="flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white transition-colors cursor-pointer"
+                      >
+                        <Check size={14} />
+                        Approve
+                      </button>
+                    )}
+                    {dev.status !== "rejected" && (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          try {
+                            await rejectBiometricDevice(dev.deviceId);
+                            toast.success(`${dev.deviceName} ${dev.status === "approved" ? "revoked" : "rejected"}.`);
+                            fetchBiometricDevices();
+                          } catch {
+                            toast.error("Failed to update device");
+                          }
+                        }}
+                        className="flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800 transition-colors cursor-pointer"
+                      >
+                        <X size={14} />
+                        {dev.status === "approved" ? "Revoke" : "Reject"}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await deleteBiometricDevice(dev.deviceId);
+                        toast.success("Device removed");
+                        fetchBiometricDevices();
+                      }}
+                      className="p-1.5 text-gray-400 hover:text-red-600 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30 rounded-lg transition-colors cursor-pointer"
+                      title="Delete device"
+                    >
+                      <Trash2 size={15} />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
 
         {/* Feature 4: Postgres System & Schema Overhead */}

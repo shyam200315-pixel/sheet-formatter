@@ -1,13 +1,19 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import toast from "react-hot-toast";
-import { Lock, Fingerprint, ArrowLeft } from "lucide-react";
+import { Lock, Fingerprint, ArrowLeft, Clock, ShieldAlert, CheckCircle2 } from "lucide-react";
 import {
+  getOrCreateDeviceId,
   isBiometricSupported,
   isBiometricEnrolled,
   registerBiometric,
   verifyBiometric,
   clearBiometric,
 } from "../utils/biometricAuth";
+import {
+  getBiometricStatus,
+  requestBiometricAccess,
+  subscribeToBiometricUpdates,
+} from "../firebaseConfig";
 
 export default function PasswordLockScreen({
   featureName,
@@ -17,41 +23,93 @@ export default function PasswordLockScreen({
   accent = "indigo",
 }) {
   const [password, setPassword] = useState("");
-  const [enableBiometric, setEnableBiometric] = useState(false);
+  const [deviceName, setDeviceName] = useState("");
+  const [showRequestForm, setShowRequestForm] = useState(false);
+  const [approvalStatus, setApprovalStatus] = useState("loading"); // 'loading' | 'none' | 'pending' | 'approved' | 'rejected'
   const [isBiometricBusy, setIsBiometricBusy] = useState(false);
   const [enrolled, setEnrolled] = useState(() => isBiometricEnrolled());
   const supported = isBiometricSupported();
+  const deviceId = getOrCreateDeviceId();
 
-  const completePasswordUnlock = async (shouldEnroll) => {
-    if (shouldEnroll && supported && !enrolled) {
-      try {
-        setIsBiometricBusy(true);
-        await registerBiometric();
-        setEnrolled(true);
-        toast.success("Fingerprint Unlock enabled & Access Granted!");
-      } catch (err) {
-        console.warn("Biometric registration skipped/failed:", err);
-        toast.success("Access Granted (Fingerprint setup cancelled)");
-      } finally {
-        setIsBiometricBusy(false);
-      }
-    } else {
-      toast.success("Access Granted");
+  const refreshApprovalStatus = async () => {
+    if (!supported) {
+      setApprovalStatus("none");
+      return;
     }
-    onUnlock();
+    const res = await getBiometricStatus(deviceId);
+    const status = res?.status || "none";
+    setApprovalStatus(status);
+    if (status !== "approved" && isBiometricEnrolled()) {
+      clearBiometric();
+      setEnrolled(false);
+    }
   };
 
-  const handleLogin = async (e) => {
+  useEffect(() => {
+    refreshApprovalStatus();
+    const unsub = subscribeToBiometricUpdates(() => {
+      refreshApprovalStatus();
+    });
+    return () => unsub();
+  }, []);
+
+  const handleLogin = (e) => {
     e.preventDefault();
     if (password.trim().toLowerCase() === "shyam") {
-      await completePasswordUnlock(enableBiometric);
+      toast.success("Access Granted");
+      onUnlock();
     } else {
       toast.error("Incorrect Password");
     }
     setPassword("");
   };
 
+  const handleRequestFingerprint = async (e) => {
+    e.preventDefault();
+    if (password.trim().toLowerCase() !== "shyam") {
+      toast.error("Please enter the correct password first.");
+      return;
+    }
+    if (!deviceName.trim()) {
+      toast.error("Please enter your device name (e.g. Shyam Phone).");
+      return;
+    }
+
+    setIsBiometricBusy(true);
+    try {
+      await requestBiometricAccess(deviceId, deviceName.trim());
+      setApprovalStatus("pending");
+      setShowRequestForm(false);
+      setPassword("");
+      toast.success("Request sent! Admin approval ke baad fingerprint enable hoga.");
+    } catch (err) {
+      console.error(err);
+      toast.error("Failed to send fingerprint request.");
+    } finally {
+      setIsBiometricBusy(false);
+    }
+  };
+
+  const handleSetupApprovedFingerprint = async () => {
+    setIsBiometricBusy(true);
+    try {
+      await registerBiometric();
+      setEnrolled(true);
+      toast.success("Fingerprint registered! Unlocking...");
+      onUnlock();
+    } catch (err) {
+      console.warn("Biometric registration error:", err);
+      toast.error("Fingerprint setup cancelled or failed.");
+    } finally {
+      setIsBiometricBusy(false);
+    }
+  };
+
   const handleFingerprintUnlock = async () => {
+    if (approvalStatus !== "approved") {
+      toast.error("Admin approval required for fingerprint unlock.");
+      return;
+    }
     setIsBiometricBusy(true);
     try {
       const ok = await verifyBiometric();
@@ -107,17 +165,30 @@ export default function PasswordLockScreen({
           Please enter the password to access <strong>{featureName}</strong>.
         </p>
 
-        {enrolled && (
+        {/* Approved Device: Unlock or Complete Setup */}
+        {supported && approvalStatus === "approved" && (
           <div className="mb-5">
-            <button
-              type="button"
-              onClick={handleFingerprintUnlock}
-              disabled={isBiometricBusy}
-              className="w-full py-3 px-4 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white rounded-xl font-semibold shadow-lg shadow-emerald-500/20 flex items-center justify-center gap-2.5 transition-all hover:scale-[1.01] active:scale-[0.99] cursor-pointer"
-            >
-              <Fingerprint size={20} />
-              <span>{isBiometricBusy ? "Verifying..." : "Unlock with Fingerprint"}</span>
-            </button>
+            {enrolled ? (
+              <button
+                type="button"
+                onClick={handleFingerprintUnlock}
+                disabled={isBiometricBusy}
+                className="w-full py-3 px-4 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white rounded-xl font-semibold shadow-lg shadow-emerald-500/20 flex items-center justify-center gap-2.5 transition-all hover:scale-[1.01] active:scale-[0.99] cursor-pointer"
+              >
+                <Fingerprint size={20} />
+                <span>{isBiometricBusy ? "Verifying..." : "Unlock with Fingerprint"}</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={handleSetupApprovedFingerprint}
+                disabled={isBiometricBusy}
+                className="w-full py-3 px-4 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white rounded-xl font-semibold shadow-lg shadow-emerald-500/20 flex items-center justify-center gap-2.5 transition-all cursor-pointer"
+              >
+                <CheckCircle2 size={19} />
+                <span>{isBiometricBusy ? "Setting up..." : "Approved! Tap to Setup Fingerprint"}</span>
+              </button>
+            )}
             <div className="flex items-center justify-between mt-3 mb-2">
               <div className="h-px bg-gray-200 dark:bg-gray-700 flex-1" />
               <span className="px-3 text-[11px] uppercase tracking-wider text-gray-400">
@@ -128,67 +199,139 @@ export default function PasswordLockScreen({
           </div>
         )}
 
-        <form onSubmit={handleLogin} className="space-y-4">
-          <div>
-            <input
-              type="password"
-              value={password}
-              onChange={(e) => {
-                const val = e.target.value;
-                setPassword(val);
-                if (val.trim().toLowerCase() === "shyam") {
-                  completePasswordUnlock(enableBiometric);
-                }
-              }}
-              placeholder="Enter password..."
-              className={`w-full px-4 py-3 rounded-xl border border-gray-200 dark:border-gray-700 bg-white/60 dark:bg-slate-800/60 focus:ring-2 focus:border-transparent outline-none transition-all text-gray-900 dark:text-white shadow-sm ${
-                isBlue ? "focus:ring-[#1a73e8]" : "focus:ring-indigo-500"
-              }`}
-              autoFocus={!enrolled}
-            />
+        {/* Pending Status Banner */}
+        {supported && approvalStatus === "pending" && (
+          <div className="mb-5 p-3 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60 flex items-center gap-2.5 text-xs text-amber-800 dark:text-amber-300">
+            <Clock size={16} className="shrink-0" />
+            <span>
+              Fingerprint request <strong>Pending Admin Approval</strong> (Cloud Storage Manager se approve karein).
+            </span>
           </div>
+        )}
 
-          {supported && !enrolled && (
-            <label className="flex items-center gap-2.5 text-xs text-gray-600 dark:text-gray-300 cursor-pointer select-none px-1">
+        {/* Rejected Status Banner */}
+        {supported && approvalStatus === "rejected" && (
+          <div className="mb-5 p-3 rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800/60 flex items-center justify-between gap-2 text-xs text-red-700 dark:text-red-300">
+            <div className="flex items-center gap-2">
+              <ShieldAlert size={16} className="shrink-0" />
+              <span>Fingerprint access rejected/revoked by Admin.</span>
+            </div>
+          </div>
+        )}
+
+        {!showRequestForm ? (
+          <form onSubmit={handleLogin} className="space-y-4">
+            <div>
               <input
-                type="checkbox"
-                checked={enableBiometric}
-                onChange={(e) => setEnableBiometric(e.target.checked)}
-                className="rounded border-gray-300 text-[#1a73e8] focus:ring-[#1a73e8]"
+                type="password"
+                value={password}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setPassword(val);
+                  if (val.trim().toLowerCase() === "shyam") {
+                    toast.success("Access Granted");
+                    onUnlock();
+                  }
+                }}
+                placeholder="Enter password..."
+                className={`w-full px-4 py-3 rounded-xl border border-gray-200 dark:border-gray-700 bg-white/60 dark:bg-slate-800/60 focus:ring-2 focus:border-transparent outline-none transition-all text-gray-900 dark:text-white shadow-sm ${
+                  isBlue ? "focus:ring-[#1a73e8]" : "focus:ring-indigo-500"
+                }`}
+                autoFocus={approvalStatus !== "approved"}
               />
-              <Fingerprint size={15} className="text-emerald-600 dark:text-emerald-400 shrink-0" />
-              <span>Enable Fingerprint Unlock on this device</span>
-            </label>
-          )}
+            </div>
 
-          <button
-            type="submit"
-            disabled={isBiometricBusy}
-            className={`w-full py-3 px-4 text-white rounded-xl font-semibold shadow-lg transition-all hover:scale-[1.01] active:scale-[0.99] cursor-pointer ${
-              isBlue
-                ? "bg-[#1a73e8] hover:bg-[#1557b0] shadow-blue-500/25"
-                : "bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-700 hover:to-purple-700 shadow-indigo-500/25"
-            }`}
-          >
-            {unlockButtonText || `Unlock ${featureName}`}
-          </button>
+            <button
+              type="submit"
+              className={`w-full py-3 px-4 text-white rounded-xl font-semibold shadow-lg transition-all hover:scale-[1.01] active:scale-[0.99] cursor-pointer ${
+                isBlue
+                  ? "bg-[#1a73e8] hover:bg-[#1557b0] shadow-blue-500/25"
+                  : "bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-700 hover:to-purple-700 shadow-indigo-500/25"
+              }`}
+            >
+              {unlockButtonText || `Unlock ${featureName}`}
+            </button>
 
-          {enrolled && (
-            <div className="text-center pt-1">
+            {supported && (approvalStatus === "none" || approvalStatus === "rejected") && (
+              <div className="text-center pt-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPassword("");
+                    setShowRequestForm(true);
+                  }}
+                  className="inline-flex items-center gap-1.5 text-xs font-medium text-[#1a73e8] dark:text-blue-400 hover:underline cursor-pointer"
+                >
+                  <Fingerprint size={14} />
+                  <span>Request Fingerprint Access for this device</span>
+                </button>
+              </div>
+            )}
+
+            {enrolled && approvalStatus === "approved" && (
+              <div className="text-center pt-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    clearBiometric();
+                    setEnrolled(false);
+                    toast("Fingerprint reset on this device.");
+                  }}
+                  className="text-[11px] text-gray-400 hover:text-red-500 transition-colors cursor-pointer"
+                >
+                  Reset Fingerprint on this device
+                </button>
+              </div>
+            )}
+          </form>
+        ) : (
+          <form onSubmit={handleRequestFingerprint} className="space-y-4">
+            <div>
+              <label className="block text-xs font-medium text-gray-600 dark:text-gray-300 mb-1">
+                Device Name
+              </label>
+              <input
+                type="text"
+                value={deviceName}
+                onChange={(e) => setDeviceName(e.target.value)}
+                placeholder="e.g. Shyam's Phone"
+                className="w-full px-4 py-2.5 rounded-xl border border-gray-200 dark:border-gray-700 bg-white/60 dark:bg-slate-800/60 focus:ring-2 focus:ring-[#1a73e8] outline-none text-sm text-gray-900 dark:text-white"
+                autoFocus
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-gray-600 dark:text-gray-300 mb-1">
+                Confirm Password
+              </label>
+              <input
+                type="password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="Enter password..."
+                className="w-full px-4 py-2.5 rounded-xl border border-gray-200 dark:border-gray-700 bg-white/60 dark:bg-slate-800/60 focus:ring-2 focus:ring-[#1a73e8] outline-none text-sm text-gray-900 dark:text-white"
+              />
+            </div>
+            <div className="flex gap-2">
               <button
                 type="button"
                 onClick={() => {
-                  clearBiometric();
-                  setEnrolled(false);
-                  toast("Fingerprint removed for this device.");
+                  setShowRequestForm(false);
+                  setPassword("");
                 }}
-                className="text-[11px] text-gray-400 hover:text-red-500 transition-colors cursor-pointer"
+                className="flex-1 py-2.5 px-4 rounded-xl text-sm font-medium bg-gray-100 dark:bg-slate-800 text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-slate-700 cursor-pointer"
               >
-                Reset Fingerprint on this device
+                Back
+              </button>
+              <button
+                type="submit"
+                disabled={isBiometricBusy}
+                className="flex-1 py-2.5 px-4 rounded-xl text-sm font-semibold bg-[#1a73e8] hover:bg-[#1557b0] text-white shadow-sm disabled:opacity-60 cursor-pointer"
+              >
+                {isBiometricBusy ? "Sending..." : "Send Request"}
               </button>
             </div>
-          )}
-        </form>
+          </form>
+        )}
       </div>
     </div>
   );

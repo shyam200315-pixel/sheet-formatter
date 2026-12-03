@@ -11,6 +11,7 @@ import { TargetSetting } from './sync/entities/target.entity.js';
 import { DeadStockRecord } from './sync/entities/deadstock.entity.js';
 import { LoyaltyAuditRecord } from './sync/entities/loyalty.entity.js';
 import { StockRecord } from './sync/entities/stock.entity.js';
+import { BiometricDevice } from './sync/entities/biometric.entity.js';
 
 @Module({
   imports: [
@@ -34,7 +35,7 @@ import { StockRecord } from './sync/entities/stock.entity.js';
               type: 'postgres',
               url: databaseUrl,
               ssl: isSsl ? { rejectUnauthorized: false } : false,
-              entities: [SalesRecord, TargetSetting, DeadStockRecord, LoyaltyAuditRecord, StockRecord],
+              entities: [SalesRecord, TargetSetting, DeadStockRecord, LoyaltyAuditRecord, StockRecord, BiometricDevice],
               synchronize: true,
             } as unknown as TypeOrmModuleOptions;
           }
