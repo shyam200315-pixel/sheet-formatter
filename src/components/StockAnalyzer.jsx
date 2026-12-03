@@ -14,7 +14,8 @@ import {
   ChevronUp,
   Download,
   Calendar,
-  Trash2
+  Trash2,
+  Lock
 } from "lucide-react";
 import { saveStockToCloud, loadStockFromCloud, clearStockFromCloud, subscribeToStockUpdates } from "../firebaseConfig";
 import * as XLSX from "xlsx";
@@ -181,6 +182,10 @@ function MultiSelect({ label, icon: Icon, options, selected, onChange, placehold
 }
 
 export default function StockAnalyzer() {
+  // Password Protection ('shyam') - Always locked on page refresh
+  const [isAuthenticated, setIsAuthenticated] = useState(false);
+  const [password, setPassword] = useState("");
+
   const [stockData, setStockData] = useState(null);
   const [isParsing, setIsParsing] = useState(false);
   const [isLoadingCloud, setIsLoadingCloud] = useState(true);
@@ -574,6 +579,65 @@ export default function StockAnalyzer() {
     };
   }, [stockData, selectedStores, selectedCategories, selectedStateFilter, searchTerm]);
 
+  const handleLogin = (e) => {
+    e.preventDefault();
+    if (password.trim().toLowerCase() === "shyam") {
+      setIsAuthenticated(true);
+      toast.success("Access Granted");
+    } else {
+      toast.error("Incorrect Password");
+    }
+    setPassword("");
+  };
+
+  // Password Lock Screen (Password: 'shyam')
+  if (!isAuthenticated) {
+    return (
+      <div className="flex items-center justify-center min-h-[60vh] px-4">
+        <div className="bg-white/70 dark:bg-slate-900/70 backdrop-blur-xl p-8 rounded-3xl border border-white/80 dark:border-slate-800 shadow-2xl max-w-md w-full relative">
+          <div className="flex justify-center mb-6">
+            <div className="w-16 h-16 bg-gradient-to-br from-blue-100 to-indigo-100 dark:from-blue-950/80 dark:to-indigo-950/80 rounded-2xl flex items-center justify-center shadow-inner border border-blue-200 dark:border-blue-800">
+              <Lock className="w-8 h-8 text-[#1a73e8] dark:text-blue-400" />
+            </div>
+          </div>
+
+          <h2 className="text-2xl font-bold text-center text-gray-900 dark:text-white mb-2">
+            Restricted Access
+          </h2>
+          <p className="text-sm text-gray-500 dark:text-gray-400 text-center mb-8">
+            Please enter the password to access <strong>Stock Analyzer</strong>.
+          </p>
+
+          <form onSubmit={handleLogin} className="space-y-5">
+            <div>
+              <input
+                type="password"
+                value={password}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setPassword(val);
+                  if (val.trim().toLowerCase() === "shyam") {
+                    setIsAuthenticated(true);
+                    toast.success("Access Granted");
+                  }
+                }}
+                placeholder="Enter password..."
+                className="w-full px-4 py-3 rounded-xl border border-gray-200 dark:border-gray-700 bg-white/60 dark:bg-slate-800/60 focus:ring-2 focus:ring-[#1a73e8] focus:border-transparent outline-none transition-all text-gray-900 dark:text-white shadow-sm"
+                autoFocus
+              />
+            </div>
+            <button
+              type="submit"
+              className="w-full py-3 px-4 bg-[#1a73e8] hover:bg-[#1557b0] text-white rounded-xl font-semibold shadow-lg shadow-blue-500/25 transition-all hover:scale-[1.01] active:scale-[0.99] cursor-pointer"
+            >
+              Unlock Stock Analyzer
+            </button>
+          </form>
+        </div>
+      </div>
+    );
+  }
+
   // Render loading state while checking database
   if (isLoadingCloud) {
     return (
@@ -780,7 +844,6 @@ export default function StockAnalyzer() {
                 <span className="text-xs px-2.5 py-1 rounded-full bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/20 flex items-center gap-1.5 font-medium">
                   <Calendar size={12} />
                   Data Date: {formatUploadedDate(stockMeta.uploadedAt)}
-                  {stockMeta.fileName ? ` • ${stockMeta.fileName}` : ""}
                 </span>
               )}
               {isSyncingCloud && (
