@@ -225,7 +225,16 @@ export default function StockAnalyzer() {
 
   const isGrandTotalOrEmptyRow = (row) => {
     const branchVal = String(row.branch || "").trim().toLowerCase();
-    if (!branchVal || branchVal === "grand total" || branchVal === "total" || branchVal === "sub total" || branchVal === "subtotal" || branchVal.startsWith("grand total") || branchVal.endsWith(" total")) {
+    if (
+      !branchVal ||
+      branchVal === "total" ||
+      branchVal === "totals" ||
+      branchVal.includes("grand total") ||
+      branchVal.includes("sub total") ||
+      branchVal.includes("subtotal") ||
+      branchVal.endsWith(" total") ||
+      branchVal.endsWith(" totals")
+    ) {
       return true;
     }
     const isBlankVal = (v) => {
