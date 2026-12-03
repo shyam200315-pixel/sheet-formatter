@@ -425,6 +425,11 @@ export default function SuggestiveStock({ onBack }) {
     const workbook = new ExcelJS.Workbook();
     const sheet = workbook.addWorksheet("Suggestive Stock Audit");
 
+    const salesMonths = windowDays > 0
+      ? Math.max(1, Math.round(windowDays / 30))
+      : Math.max(1, Math.round(effectiveDays / 30));
+    const salesColHeader = `L${salesMonths}M Sale`;
+
     sheet.columns = [
       { header: "Date", key: "date", width: 14 },
       { header: "State", key: "state", width: 12 },
@@ -435,7 +440,7 @@ export default function SuggestiveStock({ onBack }) {
       { header: "Category", key: "category", width: 21 },
       { header: "Req Qty", key: "reqQty", width: 12 },
       { header: "Available Stock", key: "currentStock", width: 19 },
-      { header: "L8M Sale", key: "soldQty", width: 12 },
+      { header: salesColHeader, key: "soldQty", width: 12 },
     ];
 
     const headerRow = sheet.getRow(1);
