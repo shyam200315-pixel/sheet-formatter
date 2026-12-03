@@ -173,6 +173,17 @@ export default function SuggestiveStock({ onBack }) {
     return s;
   };
 
+  const isExchangeOrScrap = (category, desc) => {
+    const c = String(category || "").trim().toUpperCase();
+    const d = String(desc || "").trim().toUpperCase();
+    return (
+      c.includes("EXCHANGE") ||
+      c.includes("SCRAP") ||
+      d.includes("EXCHANGE") ||
+      d.includes("SCRAP")
+    );
+  };
+
   const loadAllData = async (manual = false) => {
     if (manual) setIsRefreshing(true);
     else setIsLoading(true);
@@ -237,6 +248,10 @@ export default function SuggestiveStock({ onBack }) {
       const code = normalizeCode(r.barcode && r.barcode !== "Unknown" ? r.barcode : r.item);
       if (!code || code === "UNKNOWN") continue;
 
+      const desc = r.description && r.description !== "Unknown" ? r.description : r.item;
+      const category = r.mainProduct && r.mainProduct !== "Unknown" ? r.mainProduct : r.gender || "";
+      if (isExchangeOrScrap(category, desc)) continue;
+
       if (!stockMap.has(store)) stockMap.set(store, new Map());
       const storeItems = stockMap.get(store);
 
@@ -244,8 +259,8 @@ export default function SuggestiveStock({ onBack }) {
         storeItems.set(code, {
           stock: 0,
           damageStock: 0,
-          desc: r.description && r.description !== "Unknown" ? r.description : r.item,
-          category: r.mainProduct && r.mainProduct !== "Unknown" ? r.mainProduct : r.gender || "",
+          desc,
+          category,
         });
       }
 
@@ -271,6 +286,10 @@ export default function SuggestiveStock({ onBack }) {
       const code = normalizeCode(r["ITEM CODE"] || r.itemCode);
       if (!store || !code) continue;
 
+      const desc = r["ITEM DESCRIPTION"] || r.itemDesc || code;
+      const category = r["CATEGORY"] || r.category || "";
+      if (isExchangeOrScrap(category, desc)) continue;
+
       const d = parseBillDate(r["BILL DATE"] || r.date);
       if (d && !isNaN(d.getTime())) {
         if (!maxDate || d > maxDate) maxDate = d;
@@ -280,8 +299,8 @@ export default function SuggestiveStock({ onBack }) {
       parsedSales.push({
         store,
         code,
-        desc: r["ITEM DESCRIPTION"] || r.itemDesc || code,
-        category: r["CATEGORY"] || r.category || "",
+        desc,
+        category,
         qty: Number(r["NET QTY"] ?? r.qty) || 0,
         amount: Number(r["NET SALE AMOUNT"] ?? r.amount) || 0,
         billDate: d,
