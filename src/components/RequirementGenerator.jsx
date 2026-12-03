@@ -32,13 +32,18 @@ export default function RequirementGenerator() {
   }, []);
 
   const handleStoreCodeChange = (val) => {
-    setStoreCode(val);
-    if (!storeName && val && val.trim().length >= 6) {
-      const canonical = normalizeStoreName(val.trim());
+    const upper = val.toUpperCase();
+    setStoreCode(upper);
+    if (upper.trim().length >= 6) {
+      const canonical = normalizeStoreName(upper.trim());
       const parts = canonical.split(" - ");
       if (parts.length > 1) {
         setStoreName(parts[parts.length - 1]);
+      } else {
+        setStoreName("");
       }
+    } else if (!upper.trim()) {
+      setStoreName("");
     }
   };
 
