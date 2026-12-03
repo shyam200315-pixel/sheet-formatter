@@ -104,7 +104,11 @@ export default function LoyaltyAudit({ onBack = null }) {
         loadLoyaltyFromCloud(isManual),
         getLoyaltyCloudMetadata()
       ]);
-      setBills(records || []);
+      const normalized = (records || []).map((r) => ({
+        ...r,
+        store: r.store ? normalizeStoreName(String(r.store).replace(/\u00a0/g, " ").trim()) : r.store,
+      }));
+      setBills(normalized);
       setMetadata(meta || null);
       if (isManual) toast.success("Loyalty & Customer data refreshed!");
     } catch (err) {
