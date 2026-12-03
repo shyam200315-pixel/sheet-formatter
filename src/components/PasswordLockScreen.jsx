@@ -5,6 +5,8 @@ import {
   getOrCreateDeviceId,
   isBiometricSupported,
   isBiometricEnrolled,
+  isBiometricApprovedCached,
+  setBiometricApprovedCache,
   registerBiometric,
   verifyBiometric,
   clearBiometric,
@@ -27,36 +29,42 @@ export default function PasswordLockScreen({
   const [password, setPassword] = useState("");
   const [deviceName, setDeviceName] = useState("");
   const [showRequestForm, setShowRequestForm] = useState(false);
-  const [approvalStatus, setApprovalStatus] = useState("loading"); // 'loading' | 'none' | 'pending' | 'approved' | 'rejected'
-  const [isBiometricBusy, setIsBiometricBusy] = useState(false);
   const [enrolled, setEnrolled] = useState(() => isBiometricEnrolled());
+  const [approvalStatus, setApprovalStatus] = useState(() =>
+    isBiometricEnrolled() && isBiometricApprovedCached() ? "approved" : "loading"
+  ); // 'loading' | 'none' | 'pending' | 'approved' | 'rejected'
+  const [isBiometricBusy, setIsBiometricBusy] = useState(false);
   const autoPromptedRef = useRef(false);
+  const approvalCheckPromiseRef = useRef(null);
   const supported = isBiometricSupported();
   const deviceId = getOrCreateDeviceId();
 
   const refreshApprovalStatus = async () => {
     if (!supported) {
       setApprovalStatus("none");
-      return;
+      setBiometricApprovedCache(false);
+      return "none";
     }
     const res = await getBiometricStatus(deviceId);
     const status = res?.status || "none";
     setApprovalStatus(status);
+    setBiometricApprovedCache(status === "approved");
     if (status !== "approved" && isBiometricEnrolled()) {
       clearBiometric();
       setEnrolled(false);
     }
+    return status;
   };
 
   useEffect(() => {
-    refreshApprovalStatus();
+    approvalCheckPromiseRef.current = refreshApprovalStatus();
     const unsub = subscribeToBiometricUpdates(() => {
-      refreshApprovalStatus();
+      approvalCheckPromiseRef.current = refreshApprovalStatus();
     });
     return () => unsub();
   }, []);
 
-  // Auto-open fingerprint prompt once when approved & enrolled
+  // Auto-open fingerprint prompt immediately when approved & enrolled
   useEffect(() => {
     if (
       supported &&
@@ -70,8 +78,16 @@ export default function PasswordLockScreen({
         try {
           const ok = await verifyBiometric();
           if (ok) {
-            toast.success("Fingerprint Verified!");
-            onUnlock();
+            // Confirm in parallel that admin hasn't revoked this device
+            const latestStatus = approvalCheckPromiseRef.current
+              ? await approvalCheckPromiseRef.current
+              : "approved";
+            if (latestStatus === "approved") {
+              toast.success("Fingerprint Verified!");
+              onUnlock();
+            } else {
+              toast.error("Fingerprint access was revoked by Admin.");
+            }
           }
         } catch {
           // Silently fall back to manual "Unlock with Fingerprint" button / password
@@ -266,7 +282,7 @@ export default function PasswordLockScreen({
                 className={`w-full px-4 py-3 rounded-xl border border-gray-200 dark:border-gray-700 bg-white/60 dark:bg-slate-800/60 focus:ring-2 focus:border-transparent outline-none transition-all text-gray-900 dark:text-white shadow-sm ${
                   isBlue ? "focus:ring-[#1a73e8]" : "focus:ring-indigo-500"
                 }`}
-                autoFocus={approvalStatus !== "approved"}
+                autoFocus={!enrolled && (approvalStatus === "none" || approvalStatus === "rejected")}
               />
             </div>
 

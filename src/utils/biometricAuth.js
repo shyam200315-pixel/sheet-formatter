@@ -1,5 +1,20 @@
 const CRED_STORAGE_KEY = "shyam_biometric_cred_id";
 const DEVICE_ID_KEY = "shyam_device_id";
+const APPROVED_CACHE_KEY = "shyam_biometric_approved";
+
+export function isBiometricApprovedCached() {
+  if (typeof window === "undefined") return false;
+  return localStorage.getItem(APPROVED_CACHE_KEY) === "true";
+}
+
+export function setBiometricApprovedCache(isApproved) {
+  if (typeof window === "undefined") return;
+  if (isApproved) {
+    localStorage.setItem(APPROVED_CACHE_KEY, "true");
+  } else {
+    localStorage.removeItem(APPROVED_CACHE_KEY);
+  }
+}
 
 export function getOrCreateDeviceId() {
   if (typeof window === "undefined") return "server";
@@ -127,4 +142,5 @@ export async function verifyBiometric() {
 
 export function clearBiometric() {
   localStorage.removeItem(CRED_STORAGE_KEY);
+  localStorage.removeItem(APPROVED_CACHE_KEY);
 }
