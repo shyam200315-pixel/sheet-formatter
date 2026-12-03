@@ -113,7 +113,7 @@ export function normalizeStoreName(storeName) {
   let trimmed = storeName.trim();
   
   // Replace letter 'O' with '0' in store code patterns (e.g. WMHOO7 -> WMH007, WMPOO6 -> WMP006)
-  trimmed = trimmed.replace(/^WM([HM])([O0-9]{1,3})/i, (_, state, num) => {
+  trimmed = trimmed.replace(/^WM([HMP])([O0-9]{1,3})/i, (_, state, num) => {
     return `WM${state.toUpperCase()}${num.replace(/O/gi, "0")}`;
   });
 
@@ -167,7 +167,7 @@ export function normalizeStoreName(storeName) {
       result = matchMaster.master;
     } else {
       // 3. Try matching by store code prefix with flexible digits (e.g. WMP006, WMP06, WMP6, WMP-006, WMP 006)
-      const flexibleCodeMatch = trimmed.match(/^WM([HM])[- ]?(\d{1,3})/i);
+      const flexibleCodeMatch = trimmed.match(/^WM([HMP])[- ]?(\d{1,3})/i);
       if (flexibleCodeMatch) {
         const state = flexibleCodeMatch[1].toUpperCase();
         const num = flexibleCodeMatch[2].padStart(3, "0");
