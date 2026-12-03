@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import toast from "react-hot-toast";
 import { Lock, Fingerprint, ArrowLeft, Clock, ShieldAlert, CheckCircle2 } from "lucide-react";
 import {
@@ -30,6 +30,7 @@ export default function PasswordLockScreen({
   const [approvalStatus, setApprovalStatus] = useState("loading"); // 'loading' | 'none' | 'pending' | 'approved' | 'rejected'
   const [isBiometricBusy, setIsBiometricBusy] = useState(false);
   const [enrolled, setEnrolled] = useState(() => isBiometricEnrolled());
+  const autoPromptedRef = useRef(false);
   const supported = isBiometricSupported();
   const deviceId = getOrCreateDeviceId();
 
@@ -54,6 +55,32 @@ export default function PasswordLockScreen({
     });
     return () => unsub();
   }, []);
+
+  // Auto-open fingerprint prompt once when approved & enrolled
+  useEffect(() => {
+    if (
+      supported &&
+      approvalStatus === "approved" &&
+      enrolled &&
+      !autoPromptedRef.current
+    ) {
+      autoPromptedRef.current = true;
+      (async () => {
+        setIsBiometricBusy(true);
+        try {
+          const ok = await verifyBiometric();
+          if (ok) {
+            toast.success("Fingerprint Verified!");
+            onUnlock();
+          }
+        } catch {
+          // Silently fall back to manual "Unlock with Fingerprint" button / password
+        } finally {
+          setIsBiometricBusy(false);
+        }
+      })();
+    }
+  }, [supported, approvalStatus, enrolled]);
 
   const handleLogin = (e) => {
     e.preventDefault();
