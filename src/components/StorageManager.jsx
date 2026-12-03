@@ -34,6 +34,7 @@ import {
   formatDateDisplay,
   parseBillDate
 } from "../helpers";
+import { clearStockFromCloud } from "../firebaseConfig";
 
 export default function StorageManager({ onBack }) {
   // Password Protection ('shyam') - Always locked on page refresh
@@ -162,6 +163,9 @@ export default function StorageManager({ onBack }) {
         } else if (featureId === "loyalty-audit") {
           await clearLoyaltyFromCloud();
           toast.success("Loyalty database cleared!");
+        } else if (featureId === "stock-analyzer") {
+          await clearStockFromCloud();
+          toast.success("Closing Stock database cleared!");
         }
       }
 
@@ -263,11 +267,13 @@ export default function StorageManager({ onBack }) {
   const dsFeature = stats?.features?.find(f => f.id === "dead-stock-bestsellers");
   const loyaltyFeature = stats?.features?.find(f => f.id === "loyalty-audit");
   const targetFeature = stats?.features?.find(f => f.id === "store-targets");
+  const stockFeature = stats?.features?.find(f => f.id === "stock-analyzer");
 
   // Percentage of each category relative to total 512 MB quota
   const histPercentOfQuota = stats?.quotaBytes && histFeature ? ((histFeature.bytes / stats.quotaBytes) * 100) : 0;
   const dsPercentOfQuota = stats?.quotaBytes && dsFeature ? ((dsFeature.bytes / stats.quotaBytes) * 100) : 0;
   const loyaltyPercentOfQuota = stats?.quotaBytes && loyaltyFeature ? ((loyaltyFeature.bytes / stats.quotaBytes) * 100) : 0;
+  const stockPercentOfQuota = stats?.quotaBytes && stockFeature ? ((stockFeature.bytes / stats.quotaBytes) * 100) : 0;
   const sysPercentOfQuota = stats?.quotaBytes && stats.systemOverhead ? ((stats.systemOverhead.bytes / stats.quotaBytes) * 100) : 0;
 
   return (
@@ -372,6 +378,12 @@ export default function StorageManager({ onBack }) {
             style={{ width: `${Math.max(loyaltyPercentOfQuota, 0.8)}%` }}
             className="bg-pink-500 h-full transition-all duration-500 hover:opacity-90"
             title={`Loyalty & Customer Audit: ${loyaltyFeature?.pretty || "0.1 MB"}`}
+          />
+          {/* Emerald: Closing Stock */}
+          <div
+            style={{ width: `${Math.max(stockPercentOfQuota, 0.8)}%` }}
+            className="bg-emerald-500 h-full transition-all duration-500 hover:opacity-90"
+            title={`Closing Stock: ${stockFeature?.pretty || "0 MB"}`}
           />
           {/* Slate: System Overhead & Indexes */}
           <div
@@ -912,6 +924,57 @@ export default function StorageManager({ onBack }) {
               </div>
             </div>
           )}
+        </div>
+
+        {/* Feature: Closing Stock Database */}
+        <div className="bg-white/80 dark:bg-slate-900/80 rounded-2xl border border-gray-200 dark:border-slate-800 p-6 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 shadow-sm">
+          <div className="flex items-start gap-4">
+            <div className="p-3 bg-emerald-100 dark:bg-emerald-950 text-emerald-600 dark:text-emerald-400 rounded-xl mt-1">
+              <Layers size={24} />
+            </div>
+            <div>
+              <div className="flex items-center gap-2">
+                <h3 className="text-base font-bold text-gray-900 dark:text-white">
+                  Closing Stock Database
+                </h3>
+                <span className="px-2 py-0.5 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-700 dark:bg-emerald-900/60 dark:text-emerald-300">
+                  {stockFeature?.pretty || "0 MB"}
+                </span>
+              </div>
+              <p className="text-xs text-gray-500 dark:text-gray-400 mt-1 max-w-xl">
+                {stockFeature?.description || "Latest closing stock snapshot across all branches and godowns"}
+              </p>
+              <div className="flex items-center gap-3 mt-2 text-xs font-medium text-gray-600 dark:text-gray-300">
+                <span>📦 {(stockFeature?.rowCount || 0).toLocaleString()} Total Records</span>
+                {stockFeature?.files?.[0]?.uploadedAt && (
+                  <span>• 📅 {new Date(stockFeature.files[0].uploadedAt).toLocaleString("en-IN", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", hour12: true })}</span>
+                )}
+              </div>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 self-end sm:self-center">
+            <span className={`text-xs font-semibold px-3 py-1 rounded-full border ${
+              (stockFeature?.rowCount || 0) > 0
+                ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800"
+                : "bg-gray-50 text-gray-500 dark:bg-slate-800 dark:text-gray-400 border-gray-200 dark:border-slate-700"
+            }`}>
+              {(stockFeature?.rowCount || 0) > 0 ? "Latest Snapshot Synced" : "No File Uploaded"}
+            </span>
+            {(stockFeature?.rowCount || 0) > 0 && (
+              <button
+                onClick={() => handleOpenDeleteModal({
+                  title: "Clear Closing Stock Database",
+                  message: "Are you sure you want to delete ALL closing stock records from the database? This action cannot be undone.",
+                  actionType: "clear-table",
+                  featureId: "stock-analyzer"
+                })}
+                className="p-2 text-gray-400 hover:text-red-600 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30 rounded-xl transition-colors cursor-pointer"
+                title="Clear Closing Stock Table"
+              >
+                <Trash2 size={16} />
+              </button>
+            )}
+          </div>
         </div>
 
         {/* Feature 3: Store Commitments & Targets */}
