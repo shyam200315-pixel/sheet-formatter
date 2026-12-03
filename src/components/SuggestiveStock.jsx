@@ -152,6 +152,7 @@ export default function SuggestiveStock({ onBack }) {
   const [windowDays, setWindowDays] = useState(60); // 30 | 60 | 90 | 0 (All)
   const [maxStockThreshold, setMaxStockThreshold] = useState(2); // 0 | 1 | 2 | 3 | 5
   const [targetCoverDays, setTargetCoverDays] = useState(15); // 15 | 30
+  const [topLimit, setTopLimit] = useState(10); // 5 | 10 | 15 | 20 | 30 | 0 (All)
   const [searchTerm, setSearchTerm] = useState("");
 
   const isGrandTotalOrBlank = (branchName) => {
@@ -378,12 +379,12 @@ export default function SuggestiveStock({ onBack }) {
         return a.currentStock - b.currentStock;
       });
 
-      const top10 = candidates.slice(0, 10);
-      if (top10.length > 0) {
+      const topItems = topLimit > 0 ? candidates.slice(0, topLimit) : candidates;
+      if (topItems.length > 0) {
         results.push({
           store,
-          items: top10,
-          totalSuggestedQty: top10.reduce((sum, i) => sum + i.suggestedQty, 0),
+          items: topItems,
+          totalSuggestedQty: topItems.reduce((sum, i) => sum + i.suggestedQty, 0),
         });
       }
     }
@@ -394,7 +395,7 @@ export default function SuggestiveStock({ onBack }) {
       latestSalesDate: maxDate,
       effectiveDays: calcDays,
     };
-  }, [salesRows, stockRows, selectedStores, windowDays, maxStockThreshold, targetCoverDays, searchTerm]);
+  }, [salesRows, stockRows, selectedStores, windowDays, maxStockThreshold, targetCoverDays, topLimit, searchTerm]);
 
   const handleExportExcel = async () => {
     if (!storeSuggestions.length) {
@@ -471,7 +472,8 @@ export default function SuggestiveStock({ onBack }) {
     const blob = new Blob([buffer], {
       type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     });
-    saveAs(blob, "Top10_Suggestive_Stock.xlsx");
+    const fileLabel = topLimit > 0 ? `Top${topLimit}_Suggestive_Stock.xlsx` : "All_Suggestive_Stock.xlsx";
+    saveAs(blob, fileLabel);
     toast.success("Excel exported!");
   };
 
@@ -526,7 +528,7 @@ export default function SuggestiveStock({ onBack }) {
               )}
             </div>
             <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight text-gray-900 dark:text-white">
-              Top 10 Suggestive Stock
+              {topLimit > 0 ? `Top ${topLimit} Suggestive Stock` : "All Suggestive Stock"}
             </h1>
           </div>
         </div>
@@ -565,7 +567,7 @@ export default function SuggestiveStock({ onBack }) {
       ) : (
         <>
           {/* Filter Bar */}
-          <div className="bg-white/75 dark:bg-slate-800/75 backdrop-blur-xl rounded-2xl border border-white/80 dark:border-slate-700 p-4 mb-6 shadow-sm grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 relative z-30">
+          <div className="bg-white/75 dark:bg-slate-800/75 backdrop-blur-xl rounded-2xl border border-white/80 dark:border-slate-700 p-4 mb-6 shadow-sm grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 relative z-30">
             <StoreMultiSelect
               options={storeList}
               selected={selectedStores}
@@ -616,6 +618,24 @@ export default function SuggestiveStock({ onBack }) {
               >
                 <option value={15}>15 Days Stock</option>
                 <option value={30}>30 Days Stock</option>
+              </select>
+            </div>
+
+            <div>
+              <label className="text-xs font-medium text-gray-500 dark:text-gray-400 mb-1 block">
+                Items Per Store
+              </label>
+              <select
+                value={topLimit}
+                onChange={(e) => setTopLimit(Number(e.target.value))}
+                className="w-full rounded-xl bg-white dark:bg-slate-900 border border-gray-200 dark:border-slate-700 px-3 py-2 text-xs font-medium text-gray-900 dark:text-white outline-none"
+              >
+                <option value={5}>Top 5</option>
+                <option value={10}>Top 10</option>
+                <option value={15}>Top 15</option>
+                <option value={20}>Top 20</option>
+                <option value={30}>Top 30</option>
+                <option value={0}>All Items</option>
               </select>
             </div>
 
