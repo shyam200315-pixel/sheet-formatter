@@ -12,8 +12,11 @@ import {
   DollarSign,
   ChevronDown,
   ChevronUp,
-  Download
+  Download,
+  Calendar,
+  Trash2
 } from "lucide-react";
+import { saveStockToCloud, loadStockFromCloud, clearStockFromCloud, subscribeToStockUpdates } from "../firebaseConfig";
 import * as XLSX from "xlsx";
 import ExcelJS from "exceljs";
 import { saveAs } from "file-saver";
@@ -180,12 +183,45 @@ function MultiSelect({ label, icon: Icon, options, selected, onChange, placehold
 export default function StockAnalyzer() {
   const [stockData, setStockData] = useState(null);
   const [isParsing, setIsParsing] = useState(false);
+  const [isLoadingCloud, setIsLoadingCloud] = useState(true);
+  const [isSyncingCloud, setIsSyncingCloud] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState(0);
+  const [stockMeta, setStockMeta] = useState({ fileName: null, uploadedAt: null });
   const [selectedStores, setSelectedStores] = useState([]);
   const [selectedCategories, setSelectedCategories] = useState([]);
   const [selectedStateFilter, setSelectedStateFilter] = useState("All States");
   const [searchTerm, setSearchTerm] = useState("");
   const [expandedRows, setExpandedRows] = useState(new Set());
   const fileInputRef = useRef(null);
+
+  const fetchCloudStock = async (showToast = false) => {
+    try {
+      const records = await loadStockFromCloud();
+      if (Array.isArray(records) && records.length > 0) {
+        setStockData(records);
+        setStockMeta({
+          fileName: records[0]._fileName || "Closing Stock File",
+          uploadedAt: records[0]._uploadedAt || null
+        });
+        if (showToast) toast.success("Stock data synced from database!");
+      } else {
+        setStockData(null);
+        setStockMeta({ fileName: null, uploadedAt: null });
+      }
+    } catch (err) {
+      console.warn("Failed to load stock from cloud:", err);
+    } finally {
+      setIsLoadingCloud(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchCloudStock(false);
+    const unsub = subscribeToStockUpdates(() => {
+      fetchCloudStock(false);
+    });
+    return () => unsub();
+  }, []);
 
   const getStateFromBranch = (branch) => {
     if (!branch) return "";
@@ -205,7 +241,7 @@ export default function StockAnalyzer() {
 
     setIsParsing(true);
     const reader = new FileReader();
-    reader.onload = (evt) => {
+    reader.onload = async (evt) => {
       try {
         const data = new Uint8Array(evt.target.result);
         const workbook = XLSX.read(data, { type: "array" });
@@ -264,11 +300,28 @@ export default function StockAnalyzer() {
         }
 
         setStockData(parsedRows);
-        toast.success("Closing stock parsed successfully!");
+        setStockMeta({ fileName: file.name, uploadedAt: new Date().toISOString() });
+        setIsParsing(false);
+
+        // Save to database (replaces previous stock snapshot)
+        setIsSyncingCloud(true);
+        setUploadProgress(0);
+        try {
+          const res = await saveStockToCloud(parsedRows, file.name, (pct) => setUploadProgress(pct));
+          if (res?.updatedAt) {
+            setStockMeta({ fileName: res.fileName || file.name, uploadedAt: res.updatedAt });
+          }
+          toast.success("Stock saved to database (old data replaced)!");
+        } catch (syncErr) {
+          console.error("Cloud sync error:", syncErr);
+          toast.error("Loaded locally, but failed to save to database.");
+        } finally {
+          setIsSyncingCloud(false);
+          setUploadProgress(0);
+        }
       } catch (err) {
         console.error(err);
         toast.error(err.message || "Failed to parse closing stock file.");
-      } finally {
         setIsParsing(false);
       }
     };
@@ -284,13 +337,32 @@ export default function StockAnalyzer() {
     }
   };
 
-  const handleReset = () => {
+  const handleReset = async () => {
     setStockData(null);
+    setStockMeta({ fileName: null, uploadedAt: null });
     setSelectedStores([]);
     setSelectedCategories([]);
     setSelectedStateFilter("All States");
     setSearchTerm("");
     setExpandedRows(new Set());
+    const cleared = await clearStockFromCloud();
+    if (cleared) {
+      toast.success("Stock data cleared from database.");
+    }
+  };
+
+  const formatUploadedDate = (isoString) => {
+    if (!isoString) return "Just now";
+    const d = new Date(isoString);
+    if (isNaN(d.getTime())) return "Just now";
+    return d.toLocaleString("en-IN", {
+      day: "2-digit",
+      month: "short",
+      year: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: true,
+    });
   };
 
   const toggleRow = (id) => {
@@ -474,6 +546,18 @@ export default function StockAnalyzer() {
     };
   }, [stockData, selectedStores, selectedCategories, selectedStateFilter, searchTerm]);
 
+  // Render loading state while checking database
+  if (isLoadingCloud) {
+    return (
+      <div className="flex flex-col items-center justify-center mt-20">
+        <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-[#1a73e8] mb-4"></div>
+        <p className="text-base font-medium text-[#5f6368] dark:text-gray-300">
+          Loading saved stock data from database...
+        </p>
+      </div>
+    );
+  }
+
   // Render initial upload screen
   if (!stockData) {
     return (
@@ -653,21 +737,60 @@ export default function StockAnalyzer() {
         <div className="flex items-center gap-3">
           <button
             onClick={handleReset}
+            title="Clear Stock Data"
             className="p-2 rounded-full hover:bg-[rgba(60,64,67,0.08)] text-[#5f6368] dark:text-gray-300 transition-colors"
           >
             <ArrowLeft size={24} />
           </button>
           <div>
-            <div className="flex items-center gap-2 mb-1">
+            <div className="flex flex-wrap items-center gap-2 mb-1">
               <span className="badge badge-primary bg-white/60 dark:bg-slate-800/60 backdrop-blur-[28px] backdrop-saturate-[120%] border-white/80 shadow-[0_8px_32px_rgba(0,0,0,0.04)] text-[#1a73e8]">Analysis Active</span>
               <span className="text-[#5f6368] dark:text-gray-300 text-sm flex items-center gap-1 font-medium">
                 <Database size={14} /> {stockData.length.toLocaleString()} Records Loaded
               </span>
+              {stockMeta.uploadedAt && (
+                <span className="text-xs px-2.5 py-1 rounded-full bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/20 flex items-center gap-1.5 font-medium">
+                  <Calendar size={12} />
+                  Data Date: {formatUploadedDate(stockMeta.uploadedAt)}
+                  {stockMeta.fileName ? ` • ${stockMeta.fileName}` : ""}
+                </span>
+              )}
+              {isSyncingCloud && (
+                <span className="text-xs px-2.5 py-1 rounded-full bg-blue-500/10 text-[#1a73e8] border border-blue-500/20 font-medium animate-pulse">
+                  Saving to DB ({uploadProgress}%)...
+                </span>
+              )}
             </div>
             <h1 className="text-3xl font-normal tracking-tight text-[#202124] dark:text-white">
               Inventory Insights
             </h1>
           </div>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <input
+            type="file"
+            accept=".xlsx, .xls"
+            className="hidden"
+            id="stock-replace-upload"
+            ref={fileInputRef}
+            onChange={handleFileUpload}
+          />
+          <label
+            htmlFor="stock-replace-upload"
+            className="flex items-center gap-2 px-4 py-2 rounded-lg bg-[#1a73e8] hover:bg-[#1557b0] text-white text-sm font-medium cursor-pointer shadow-sm transition-colors"
+          >
+            <UploadCloud size={16} />
+            Upload New Stock
+          </label>
+          <button
+            onClick={handleReset}
+            className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white/60 dark:bg-slate-800/60 hover:bg-red-50 dark:hover:bg-red-900/30 text-red-600 dark:text-red-400 border border-red-200 dark:border-red-800/40 text-sm font-medium transition-colors"
+            title="Delete stock data from database"
+          >
+            <Trash2 size={15} />
+            Clear
+          </button>
         </div>
       </div>
 

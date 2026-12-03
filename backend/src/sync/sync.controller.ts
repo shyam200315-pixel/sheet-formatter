@@ -122,6 +122,30 @@ export class SyncController {
     return this.syncService.deleteLoyaltyByDate(date);
   }
 
+  // Stock Analyzer Endpoints (Latest Snapshot)
+  @Post('stock/upload')
+  async uploadStockData(@Body() body: { data: any[], fileName?: string, isAppend?: boolean }) {
+    if (!body || !body.data) {
+      throw new Error("Invalid payload: 'data' property is required.");
+    }
+    return this.syncService.saveStockData(body.data, body.fileName, body.isAppend);
+  }
+
+  @Get('stock/download')
+  async downloadStockData() {
+    return this.syncService.getStockData();
+  }
+
+  @Get('stock/metadata')
+  async getStockMetadata() {
+    return this.syncService.getStockMetadata();
+  }
+
+  @Delete('stock/clear')
+  async clearStockData() {
+    return this.syncService.clearStockData();
+  }
+
   
   @Get('storage')
   async getStorageStats() {

@@ -39,6 +39,7 @@ export function getSyncStatus() {
 let targetListeners = [];
 let deadStockListeners = [];
 let loyaltyListeners = [];
+let stockListeners = [];
 
 export function subscribeToTargetUpdates(listener) {
   targetListeners.push(listener);
@@ -61,6 +62,13 @@ export function subscribeToLoyaltyUpdates(listener) {
   };
 }
 
+export function subscribeToStockUpdates(listener) {
+  stockListeners.push(listener);
+  return () => {
+    stockListeners = stockListeners.filter(l => l !== listener);
+  };
+}
+
 export function subscribeToCloudUpdates(onUpdate) {
   const eventSource = new EventSource(`${API_BASE}/updates`);
   eventSource.onmessage = (event) => {
@@ -78,6 +86,10 @@ export function subscribeToCloudUpdates(onUpdate) {
         cachedLoyaltyData = null;
         loyaltyListeners.forEach(listener => {
           try { listener(parsedData.data); } catch (err) { console.warn("Loyalty listener error:", err); }
+        });
+      } else if (parsedData.type === 'stock_update') {
+        stockListeners.forEach(listener => {
+          try { listener(parsedData.data); } catch (err) { console.warn("Stock listener error:", err); }
         });
       } else if (parsedData.type === 'update') {
         onUpdate();
@@ -552,6 +564,60 @@ export async function getCloudStorageStats() {
   } catch (error) {
     console.error("Storage Stats Fetch Error:", error);
     throw error;
+  }
+}
+
+export async function saveStockToCloud(records, fileName, onProgress) {
+  const CHUNK_SIZE = 5000;
+  let lastResult = null;
+  for (let i = 0; i < records.length; i += CHUNK_SIZE) {
+    const chunk = records.slice(i, i + CHUNK_SIZE);
+    const isAppend = i > 0;
+    const response = await fetch(`${API_BASE}/stock/upload`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ data: chunk, fileName, isAppend }),
+    });
+    if (!response.ok) {
+      throw new Error(`Stock upload failed: ${await response.text()}`);
+    }
+    lastResult = await response.json();
+    if (onProgress) {
+      onProgress(Math.min(100, Math.round(((i + chunk.length) / records.length) * 100)));
+    }
+  }
+  return lastResult;
+}
+
+export async function loadStockFromCloud() {
+  try {
+    const response = await fetch(`${API_BASE}/stock/download`, {
+      method: 'GET',
+      cache: 'no-store',
+      headers: {
+        'Cache-Control': 'no-cache, no-store, must-revalidate',
+        'Pragma': 'no-cache',
+      },
+    });
+    if (response.status === 404 || !response.ok) return [];
+    return await response.json();
+  } catch (e) {
+    console.warn("Stock Cloud Load Warning:", e.message);
+    return [];
+  }
+}
+
+export async function clearStockFromCloud() {
+  try {
+    const response = await fetch(`${API_BASE}/stock/clear`, {
+      method: 'DELETE',
+    });
+    return response.ok;
+  } catch (e) {
+    console.warn("Stock Cloud Clear Warning:", e.message);
+    return false;
   }
 }
 

@@ -5,6 +5,7 @@ import { SalesRecord } from './entities/sync.entity.js';
 import { TargetSetting } from './entities/target.entity.js';
 import { DeadStockRecord } from './entities/deadstock.entity.js';
 import { LoyaltyAuditRecord } from './entities/loyalty.entity.js';
+import { StockRecord } from './entities/stock.entity.js';
 import { CACHE_MANAGER } from '@nestjs/cache-manager';
 import type { Cache } from 'cache-manager';
 import { Subject } from 'rxjs';
@@ -40,6 +41,8 @@ export class SyncService implements OnApplicationBootstrap {
     private deadStockRepository: Repository<DeadStockRecord>,
     @InjectRepository(LoyaltyAuditRecord)
     private loyaltyRepository: Repository<LoyaltyAuditRecord>,
+    @InjectRepository(StockRecord)
+    private stockRepository: Repository<StockRecord>,
     @Inject(CACHE_MANAGER) private cacheManager: Cache
   ) {}
 
@@ -782,11 +785,18 @@ export class SyncService implements OnApplicationBootstrap {
       .orderBy('MAX(la.createdAt)', 'DESC')
       .getRawMany();
 
+    // Stock Analyzer count
+    const stockCount = await this.stockRepository.count();
+    const latestStock = await this.stockRepository.createQueryBuilder('st')
+      .orderBy('st.createdAt', 'DESC')
+      .getOne();
+
     const histBytes = tableMap['sales_record']?.bytes || (salesCount * 250);
     const dsBytes = tableMap['dead_stock_record']?.bytes || (deadStockCount * 300);
     const targetBytes = tableMap['target_settings']?.bytes || (targetCount * 1024);
     const loyaltyBytes = tableMap['loyalty_audit_record']?.bytes || (loyaltyCount * 280);
-    const systemBytes = Math.max(0, totalBytes - (histBytes + dsBytes + targetBytes + loyaltyBytes));
+    const stockBytes = tableMap['stock_record']?.bytes || (stockCount * 260);
+    const systemBytes = Math.max(0, totalBytes - (histBytes + dsBytes + targetBytes + loyaltyBytes + stockBytes));
 
     return {
       success: true,
@@ -871,8 +881,115 @@ export class SyncService implements OnApplicationBootstrap {
           rowCount: targetCount,
           percent: totalBytes > 0 ? Number(((targetBytes / totalBytes) * 100).toFixed(1)) : 0,
           color: '#f59e0b' // Amber
+        },
+        {
+          id: 'stock-analyzer',
+          title: 'Closing Stock Database',
+          description: 'Latest closing stock snapshot across all branches and godowns',
+          table: 'stock_record',
+          bytes: stockBytes,
+          pretty: tableMap['stock_record']?.pretty || `${(stockBytes / (1024 * 1024)).toFixed(1)} MB`,
+          rowCount: stockCount,
+          percent: totalBytes > 0 ? Number(((stockBytes / totalBytes) * 100).toFixed(1)) : 0,
+          color: '#10b981', // Emerald
+          files: stockCount > 0 ? [{
+            fileId: 'latest_stock',
+            fileName: latestStock?.fileName || 'Closing Stock File',
+            count: stockCount,
+            uploadedAt: latestStock?.createdAt || null
+          }] : []
         }
       ]
     };
+  }
+
+  // ==========================================
+  // STOCK ANALYZER METHODS (LATEST SNAPSHOT)
+  // ==========================================
+
+  async saveStockData(data: any[], fileName?: string, isAppend = false) {
+    if (!isAppend) {
+      await this.stockRepository.clear();
+    }
+
+    if (!data || data.length === 0) {
+      await this.cacheManager.del('stock_data');
+      this.updates$.next({ type: 'stock_update' });
+      return { success: true, count: 0, updatedAt: new Date() };
+    }
+
+    const resolvedFileName = fileName || data[0]?._fileName || 'Closing Stock File';
+    const records = data.map((row) =>
+      this.stockRepository.create({
+        branch: String(row.branch || '').trim(),
+        gender: String(row.gender || 'Unknown').trim(),
+        mainProduct: String(row.mainProduct || 'Unknown').trim(),
+        item: String(row.item || 'Unknown').trim(),
+        description: String(row.description || 'Unknown').trim(),
+        stock: Number(row.stock) || 0,
+        value: Number(row.value) || 0,
+        godown: String(row.godown || 'Unknown').trim(),
+        barcode: String(row.barcode || 'Unknown').trim(),
+        fileName: resolvedFileName,
+      })
+    );
+
+    for (let i = 0; i < records.length; i += 2000) {
+      await this.stockRepository
+        .createQueryBuilder()
+        .insert()
+        .into(StockRecord)
+        .values(records.slice(i, i + 2000))
+        .execute();
+    }
+
+    await this.cacheManager.del('stock_data');
+    this.updates$.next({ type: 'stock_update' });
+    return { success: true, count: records.length, fileName: resolvedFileName, updatedAt: new Date() };
+  }
+
+  async getStockData() {
+    const records = await this.stockRepository.find();
+    if (!records || records.length === 0) return [];
+
+    return records.map((r, idx) => ({
+      id: r.id || idx,
+      branch: r.branch || '',
+      gender: r.gender || 'Unknown',
+      mainProduct: r.mainProduct || 'Unknown',
+      item: r.item || 'Unknown',
+      description: r.description || 'Unknown',
+      stock: r.stock !== null && r.stock !== undefined ? Number(r.stock) : 0,
+      value: r.value !== null && r.value !== undefined ? Number(r.value) : 0,
+      godown: r.godown || 'Unknown',
+      barcode: r.barcode || 'Unknown',
+      _fileName: r.fileName || 'Closing Stock File',
+      _uploadedAt: r.createdAt,
+    }));
+  }
+
+  async getStockMetadata() {
+    const count = await this.stockRepository.count();
+    if (count === 0) {
+      return { count: 0, fileName: null, uploadedAt: null };
+    }
+
+    const latest = await this.stockRepository
+      .createQueryBuilder('st')
+      .orderBy('st.createdAt', 'DESC')
+      .getOne();
+
+    return {
+      count,
+      fileName: latest?.fileName || 'Closing Stock File',
+      uploadedAt: latest?.createdAt || null,
+    };
+  }
+
+  async clearStockData() {
+    await this.stockRepository.clear();
+    await this.cacheManager.del('stock_data');
+    this.updates$.next({ type: 'stock_update' });
+    return { success: true, count: 0 };
   }
 }
