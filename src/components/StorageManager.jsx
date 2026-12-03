@@ -56,7 +56,7 @@ export default function StorageManager({ onBack }) {
   const [biometricDevices, setBiometricDevices] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
-  const [expandedFeature, setExpandedFeature] = useState("historical-sales");
+  const [expandedFeature, setExpandedFeature] = useState(null);
 
   // Delete Confirmation Modal State
   const [confirmModal, setConfirmModal] = useState({
