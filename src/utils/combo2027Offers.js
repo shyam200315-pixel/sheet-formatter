@@ -294,20 +294,42 @@ export function get2027ItemFallback(hanaCode) {
 }
 
 /**
- * Given a cart of items [{ hanaCode, qty, mrp, normalPrice, name }] and active region ("SOUTH+GJ+MH" | "ROI"),
- * finds the best combination of 2027 combos + normal individual offers to minimize final payable total.
+ * Given a cart of items [{ hanaCode, qty, mrp, normalPrice, name, hasBuy3040, offerLabel }] and active region ("SOUTH+GJ+MH" | "ROI"),
+ * finds the best combination of 2027 combos + multi-item Buy 2+ @ 40% scheme + normal individual offers to minimize final payable total.
  */
 export function calculateCartWithCombos(cartItems, region = "SOUTH+GJ+MH") {
-  // Expand cart into individual unit slots
+  // First count total units eligible for "Buy 1 @ 30% & Buy 2+ @ 40%" across all cart items
+  const buy3040TotalQty = cartItems.reduce(
+    (sum, item) => sum + (item.hasBuy3040 ? Math.max(1, Number(item.qty) || 1) : 0),
+    0
+  );
+  const buy3040Upgraded = buy3040TotalQty >= 2;
+
+  // Expand cart into individual unit slots with upgraded 40% price if 2+ eligible units are in cart
   const units = [];
   for (const item of cartItems) {
     const qty = Math.max(1, Number(item.qty) || 1);
+    const mrp = Number(item.mrp) || 0;
+    const baseNormal = Number(item.normalPrice) || mrp;
+    let effectiveNormal = baseNormal;
+    let effectiveLabel = item.offerLabel || "Standard MRP";
+
+    if (item.hasBuy3040 && buy3040Upgraded && mrp > 0) {
+      const rate40 = Math.round(mrp * 0.60);
+      if (rate40 < baseNormal) {
+        effectiveNormal = rate40;
+        effectiveLabel = `Buy 2+ @ 40% Off: ₹${rate40.toLocaleString("en-IN")}`;
+      }
+    }
+
     for (let i = 0; i < qty; i++) {
       units.push({
         hanaCode: item.hanaCode,
         name: item.name,
-        mrp: Number(item.mrp) || 0,
-        normalPrice: Number(item.normalPrice) || Number(item.mrp) || 0,
+        mrp,
+        normalPrice: effectiveNormal,
+        effectiveLabel,
+        upgraded40: item.hasBuy3040 && buy3040Upgraded && effectiveNormal < baseNormal,
       });
     }
   }
@@ -404,6 +426,18 @@ export function calculateCartWithCombos(cartItems, region = "SOUTH+GJ+MH") {
   const standalonePayable = standaloneUnits.reduce((s, u) => s + u.normalPrice, 0);
   const finalPayable = comboPayable + standalonePayable;
 
+  // Per-item effective summary for UI display
+  const itemEffectiveMap = {};
+  for (const u of units) {
+    if (!itemEffectiveMap[u.hanaCode]) {
+      itemEffectiveMap[u.hanaCode] = {
+        unitPrice: u.normalPrice,
+        effectiveLabel: u.effectiveLabel,
+        upgraded40: u.upgraded40,
+      };
+    }
+  }
+
   return {
     totalUnits: units.length,
     totalMrp,
@@ -411,6 +445,9 @@ export function calculateCartWithCombos(cartItems, region = "SOUTH+GJ+MH") {
     finalPayable,
     totalSavingsVsMrp: Math.max(0, totalMrp - finalPayable),
     extraComboSavings: Math.max(0, totalNormalPrice - finalPayable),
+    buy3040Upgraded,
+    buy3040TotalQty,
+    itemEffectiveMap,
     appliedCombos,
     standaloneItems,
     hints: hints.slice(0, 4),

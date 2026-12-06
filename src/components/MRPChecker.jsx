@@ -371,6 +371,10 @@ export default function MRPChecker() {
     const offer = getComputedOffer(itemData);
     const normalPrice = offer ? offer.price : mrp;
     const offerLabel = offer ? offer.label : 'Standard MRP';
+    const hasBuy3040 = Boolean(
+      itemData.offers &&
+      itemData.offers.some(o => o.scheme && o.scheme.includes('30%') && o.scheme.includes('40%'))
+    );
 
     setBillCart(prev => {
       const existing = prev.find(p => p.hanaCode === hanaCode);
@@ -385,6 +389,7 @@ export default function MRPChecker() {
           mrp,
           normalPrice,
           offerLabel,
+          hasBuy3040,
           qty: 1,
         }
       ];
@@ -696,23 +701,28 @@ export default function MRPChecker() {
                     </span>
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    {activeItemCombos.map((c) => (
-                      <div key={c.id} className="bg-white/85 dark:bg-slate-900/70 rounded-xl p-3 border border-emerald-200/70 dark:border-emerald-800/40 text-xs space-y-1">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="font-bold text-slate-900 dark:text-white">{c.name}</span>
-                          <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-extrabold">
-                            ₹{c.offerPrice.toLocaleString('en-IN')}
-                          </span>
+                    {activeItemCombos.map((c) => {
+                      const partnerSlots = c.items.filter(it => !it.codes.includes(activeItem.hanaCode));
+                      return (
+                        <div key={c.id} className="bg-white/85 dark:bg-slate-900/70 rounded-xl p-3 border border-emerald-200/70 dark:border-emerald-800/40 text-xs space-y-1.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-bold text-slate-900 dark:text-white">{c.name}</span>
+                            <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-extrabold">
+                              ₹{c.offerPrice.toLocaleString('en-IN')}
+                            </span>
+                          </div>
+                          <div className="text-[10.5px] text-slate-500 flex items-center justify-between">
+                            <span>Region: <strong>{c.region}</strong></span>
+                            <span>Combo MRP: ₹{c.mrpTotal.toLocaleString('en-IN')}</span>
+                          </div>
+                          <div className="text-[11px] text-emerald-700 dark:text-emerald-300 font-semibold pt-0.5">
+                            {partnerSlots.length > 0
+                              ? `Is product ke saath ${partnerSlots.map(s => `${s.codes.join('/')} (${s.desc.slice(0, 26)})`).join(' + ')} dene par ₹${c.offerPrice.toLocaleString('en-IN')} aa jayega`
+                              : `Single item 2027 Offer Price: ₹${c.offerPrice.toLocaleString('en-IN')}`}
+                          </div>
                         </div>
-                        <div className="text-[10.5px] text-slate-500 flex items-center justify-between">
-                          <span>Region: <strong>{c.region}</strong></span>
-                          <span>Combo MRP: ₹{c.mrpTotal.toLocaleString('en-IN')}</span>
-                        </div>
-                        <div className="text-[11px] text-slate-600 dark:text-slate-300 pt-1">
-                          Items: {c.items.map(it => `${it.codes.join('/')} (${it.desc.slice(0, 24)}...)`).join(' + ')}
-                        </div>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 </div>
               )}
@@ -855,23 +865,28 @@ export default function MRPChecker() {
                     </span>
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    {activeItemCombos.map((c) => (
-                      <div key={c.id} className="bg-white/85 dark:bg-slate-900/70 rounded-xl p-3 border border-emerald-200/70 dark:border-emerald-800/40 text-xs space-y-1">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="font-bold text-slate-900 dark:text-white">{c.name}</span>
-                          <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-extrabold">
-                            ₹{c.offerPrice.toLocaleString('en-IN')}
-                          </span>
+                    {activeItemCombos.map((c) => {
+                      const partnerSlots = c.items.filter(it => !it.codes.includes(activeItem.hanaCode));
+                      return (
+                        <div key={c.id} className="bg-white/85 dark:bg-slate-900/70 rounded-xl p-3 border border-emerald-200/70 dark:border-emerald-800/40 text-xs space-y-1.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-bold text-slate-900 dark:text-white">{c.name}</span>
+                            <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-extrabold">
+                              ₹{c.offerPrice.toLocaleString('en-IN')}
+                            </span>
+                          </div>
+                          <div className="text-[10.5px] text-slate-500 flex items-center justify-between">
+                            <span>Region: <strong>{c.region}</strong></span>
+                            <span>Combo MRP: ₹{c.mrpTotal.toLocaleString('en-IN')}</span>
+                          </div>
+                          <div className="text-[11px] text-emerald-700 dark:text-emerald-300 font-semibold pt-0.5">
+                            {partnerSlots.length > 0
+                              ? `Is product ke saath ${partnerSlots.map(s => `${s.codes.join('/')} (${s.desc.slice(0, 26)})`).join(' + ')} dene par ₹${c.offerPrice.toLocaleString('en-IN')} aa jayega`
+                              : `Single item 2027 Offer Price: ₹${c.offerPrice.toLocaleString('en-IN')}`}
+                          </div>
                         </div>
-                        <div className="text-[10.5px] text-slate-500 flex items-center justify-between">
-                          <span>Region: <strong>{c.region}</strong></span>
-                          <span>Combo MRP: ₹{c.mrpTotal.toLocaleString('en-IN')}</span>
-                        </div>
-                        <div className="text-[11px] text-slate-600 dark:text-slate-300 pt-1">
-                          Items: {c.items.map(it => `${it.codes.join('/')} (${it.desc.slice(0, 24)}...)`).join(' + ')}
-                        </div>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 </div>
               )}
@@ -961,23 +976,28 @@ export default function MRPChecker() {
                     </span>
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    {activeItemCombos.map((c) => (
-                      <div key={c.id} className="bg-white/85 dark:bg-slate-900/70 rounded-xl p-3 border border-emerald-200/70 dark:border-emerald-800/40 text-xs space-y-1">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="font-bold text-slate-900 dark:text-white">{c.name}</span>
-                          <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-extrabold">
-                            ₹{c.offerPrice.toLocaleString('en-IN')}
-                          </span>
+                    {activeItemCombos.map((c) => {
+                      const partnerSlots = c.items.filter(it => !it.codes.includes(activeItem.hanaCode));
+                      return (
+                        <div key={c.id} className="bg-white/85 dark:bg-slate-900/70 rounded-xl p-3 border border-emerald-200/70 dark:border-emerald-800/40 text-xs space-y-1.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-bold text-slate-900 dark:text-white">{c.name}</span>
+                            <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-extrabold">
+                              ₹{c.offerPrice.toLocaleString('en-IN')}
+                            </span>
+                          </div>
+                          <div className="text-[10.5px] text-slate-500 flex items-center justify-between">
+                            <span>Region: <strong>{c.region}</strong></span>
+                            <span>Combo MRP: ₹{c.mrpTotal.toLocaleString('en-IN')}</span>
+                          </div>
+                          <div className="text-[11px] text-emerald-700 dark:text-emerald-300 font-semibold pt-0.5">
+                            {partnerSlots.length > 0
+                              ? `Is product ke saath ${partnerSlots.map(s => `${s.codes.join('/')} (${s.desc.slice(0, 26)})`).join(' + ')} dene par ₹${c.offerPrice.toLocaleString('en-IN')} aa jayega`
+                              : `Single item 2027 Offer Price: ₹${c.offerPrice.toLocaleString('en-IN')}`}
+                          </div>
                         </div>
-                        <div className="text-[10.5px] text-slate-500 flex items-center justify-between">
-                          <span>Region: <strong>{c.region}</strong></span>
-                          <span>Combo MRP: ₹{c.mrpTotal.toLocaleString('en-IN')}</span>
-                        </div>
-                        <div className="text-[11px] text-slate-600 dark:text-slate-300 pt-1">
-                          Items: {c.items.map(it => `${it.codes.join('/')} (${it.desc.slice(0, 24)}...)`).join(' + ')}
-                        </div>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 </div>
               )}
@@ -1085,24 +1105,41 @@ export default function MRPChecker() {
               </div>
             </div>
 
+            {/* Buy 2+ @ 40% Off Slab Activated Banner */}
+            {cartSummary.buy3040Upgraded && (
+              <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800 text-xs font-bold text-blue-800 dark:text-blue-200">
+                <span>🎉 Buy 2+ @ 40% Off Slab Applied ({cartSummary.buy3040TotalQty} eligible items in bill — Upgraded from 30% to 40% Off Updated MRP!)</span>
+              </div>
+            )}
+
             {/* Added Items List */}
             <div className="space-y-2">
-              {billCart.map((item) => (
+              {billCart.map((item) => {
+                const eff = cartSummary.itemEffectiveMap?.[item.hanaCode];
+                const unitPrice = eff ? eff.unitPrice : item.normalPrice;
+                const effLabel = eff ? eff.effectiveLabel : item.offerLabel;
+                const isUpgraded40 = Boolean(eff?.upgraded40);
+                return (
                 <div
                   key={item.hanaCode}
                   className="flex flex-wrap items-center justify-between gap-3 p-3 rounded-xl bg-gray-50 dark:bg-slate-800/70 border border-gray-200 dark:border-slate-700"
                 >
                   <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-2 flex-wrap">
                       <span className="font-mono text-xs font-bold text-[#1a73e8] dark:text-blue-400">
                         {item.hanaCode}
                       </span>
                       <span className="text-sm font-semibold text-gray-900 dark:text-white truncate">
                         {item.name}
                       </span>
+                      {isUpgraded40 && (
+                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-100 text-blue-700 dark:bg-blue-900/50 dark:text-blue-300">
+                          40% Off Applied
+                        </span>
+                      )}
                     </div>
                     <div className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
-                      Updated MRP: <strong>₹{item.mrp.toLocaleString('en-IN')}</strong> • Normal Offer: <strong className="text-emerald-600 dark:text-emerald-400">₹{item.normalPrice.toLocaleString('en-IN')}</strong> ({item.offerLabel})
+                      Updated MRP: <strong>₹{item.mrp.toLocaleString('en-IN')}</strong> • Applied Rate: <strong className="text-emerald-600 dark:text-emerald-400">₹{unitPrice.toLocaleString('en-IN')}</strong> ({effLabel})
                     </div>
                   </div>
 
@@ -1134,7 +1171,8 @@ export default function MRPChecker() {
                     </button>
                   </div>
                 </div>
-              ))}
+                );
+              })}
             </div>
 
             {/* Matched 2027 Combos */}
