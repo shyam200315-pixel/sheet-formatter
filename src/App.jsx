@@ -26,7 +26,7 @@ import {
 import TargetUpdateModal from "./components/TargetUpdateModal";
 import { getLocalStoreTargets, calculateGrandTotalTarget, saveLocalStoreTargets } from "./targetManager";
 import { loadTargetsFromCloud, subscribeToTargetUpdates } from "./firebaseConfig";
-import { Lock, Wallet, FileCheck, Sliders, BarChart3 } from 'lucide-react';
+import { Lock, Wallet, FileCheck, Sliders, BarChart3, Star } from 'lucide-react';
 
 const DashboardView = lazy(() => import("./components/DashboardView"));
 const OrderProcessing = lazy(() => import("./components/OrderProcessing"));
@@ -50,6 +50,7 @@ const StoreKPIAnalytics = lazy(() => import("./components/StoreKPIAnalytics"));
 const TOOLS = [
   {
     id: "validator",
+    category: "Sales",
     title: "Daily Sales Validator",
     description: "Calculate DRR, view store metrics, and generate text reports.",
     icon: <Calculator className="w-8 h-8 text-blue-600" />,
@@ -59,6 +60,7 @@ const TOOLS = [
   },
   {
     id: "store-kpi",
+    category: "Sales",
     title: "Store KPI & Statistics Hub",
     description: "Monthly & Till-Date Per Store Average, UPT & ABV rankings, Retail vs Bulk (BI-) filter & Single Store Deep Dive.",
     icon: <BarChart3 className="w-8 h-8 text-blue-600" />,
@@ -68,6 +70,7 @@ const TOOLS = [
   },
   {
     id: "wooqer-reports",
+    category: "Audit & Cloud",
     title: "Wooqer Reports",
     description: "Consolidated Q3 Audit Summary & Master Store Daily Tracker for Opening, Closing & Mon-Fri Checklists.",
     icon: <FileCheck className="w-8 h-8 text-blue-600" />,
@@ -77,6 +80,7 @@ const TOOLS = [
   },
   {
     id: "store-cash",
+    category: "Sales",
     title: "Store Cash & Ledger Analyzer",
     description: "Analyze Cash In Hand for MP & MH stores with Blue Line vs Combined mode toggle.",
     icon: <Wallet className="w-8 h-8 text-emerald-600" />,
@@ -86,6 +90,7 @@ const TOOLS = [
   },
   {
     id: "institutional",
+    category: "Billing & MRP",
     title: "Institutional Offers & Slab Rates",
     description: "Password-protected lookup for HANA code MRP, tax %, and quantity slab landing prices.",
     icon: <Lock className="w-8 h-8 text-amber-600" />,
@@ -95,6 +100,7 @@ const TOOLS = [
   },
   {
     id: "dead-stock",
+    category: "Stock",
     title: "Dead Stock & Order Intelligence",
     description: "Analyze L3M non-moving stock, set retention limits, and audit purchase orders.",
     icon: <AlertTriangle className="w-8 h-8 text-rose-600" />,
@@ -104,6 +110,7 @@ const TOOLS = [
   },
   {
     id: "loyalty-audit",
+    category: "Audit & Cloud",
     title: "Loyalty & Customer Audit",
     description: "Detect repeat customer numbers, employee loyalty fraud, and multi-store billing anomalies.",
     icon: <ShieldAlert className="w-8 h-8 text-pink-600" />,
@@ -113,6 +120,7 @@ const TOOLS = [
   },
   {
     id: "storage-manager",
+    category: "Audit & Cloud",
     title: "Cloud Storage Manager",
     description: "Live Neon database telemetry, table size metrics, and space cleanup center.",
     icon: <Database className="w-8 h-8 text-indigo-600" />,
@@ -122,6 +130,7 @@ const TOOLS = [
   },
   {
     id: "best-sellers",
+    category: "Sales",
     title: "Best Sellers",
     description: "Item-wise store collection and product analytics.",
     icon: <TrendingUp className="w-8 h-8 text-fuchsia-600" />,
@@ -131,6 +140,7 @@ const TOOLS = [
   },
   {
     id: "orders",
+    category: "Stock",
     title: "Order Processing",
     description: "Process purchase orders and streamline dispatch operations.",
     icon: <ShoppingCart className="w-8 h-8 text-indigo-600" />,
@@ -140,6 +150,7 @@ const TOOLS = [
   },
   {
     id: "generator",
+    category: "Stock",
     title: "Requirement Generator",
     description: "Generate branch requirements dynamically based on sales.",
     icon: <ListChecks className="w-8 h-8 text-emerald-600" />,
@@ -149,6 +160,7 @@ const TOOLS = [
   },
   {
     id: "stock",
+    category: "Stock",
     title: "Stock Analyzer",
     description: "Analyze stock levels, closing stock and inventory health.",
     icon: <BarChart2 className="w-8 h-8 text-violet-600" />,
@@ -158,6 +170,7 @@ const TOOLS = [
   },
   {
     id: "suggestive-stock",
+    category: "Stock",
     title: "Top 10 Suggestive Stock",
     description: "Store-wise top 10 fast-selling items that are low in closing stock.",
     icon: <Sparkles className="w-8 h-8 text-emerald-600" />,
@@ -167,6 +180,7 @@ const TOOLS = [
   },
   {
     id: "inward-tracker",
+    category: "Stock",
     title: "Inward Tracker",
     description: "Track inward shipments and pending deliveries efficiently.",
     icon: <PackageCheck className="w-8 h-8 text-cyan-600" />,
@@ -176,6 +190,7 @@ const TOOLS = [
   },
   {
     id: "mrp",
+    category: "Billing & MRP",
     title: "MRP Checker",
     description: "Validate product pricing against official master records.",
     icon: <Tags className="w-8 h-8 text-amber-600" />,
@@ -185,6 +200,7 @@ const TOOLS = [
   },
   {
     id: "quotation",
+    category: "Billing & MRP",
     title: "Proforma Invoice",
     description: "Quickly generate professional PDF & Word proforma invoices for customers.",
     icon: <FileText className="w-8 h-8 text-rose-600" />,
@@ -194,6 +210,7 @@ const TOOLS = [
   },
   {
     id: "secret",
+    category: "Billing & MRP",
     title: "SECRET",
     description: "",
     icon: <Lock className="w-8 h-8 text-slate-700 dark:text-slate-300" />,
@@ -203,6 +220,7 @@ const TOOLS = [
   },
   {
     id: "historical-sales",
+    category: "Sales",
     title: "Historical Sales Report",
     description: "Manage and query long-term historical sales data securely.",
     icon: <Database className="w-8 h-8 text-slate-600" />,
@@ -212,7 +230,9 @@ const TOOLS = [
   }
 ];
 
-const ToolCard = ({ tool, onClick }) => {
+const HOME_CATEGORIES = ["All", "Sales", "Stock", "Billing & MRP", "Audit & Cloud"];
+
+const ToolCard = ({ tool, onClick, isPinned = false, onTogglePin = null }) => {
   return (
     <motion.div
       variants={{
@@ -238,6 +258,21 @@ const ToolCard = ({ tool, onClick }) => {
       
       {/* Background color blob for the card */}
       <div className={`absolute -top-10 -right-10 w-40 h-40 rounded-full ${tool.color} opacity-40 blur-2xl transition-transform duration-700 group-hover:scale-150 group-hover:opacity-60 z-0`} />
+
+      {onTogglePin && (
+        <button
+          type="button"
+          onClick={(e) => onTogglePin(tool.id, e)}
+          title={isPinned ? "Unpin from Daily Tools" : "Pin to Daily Tools"}
+          className={`absolute top-4 right-4 z-20 p-1.5 rounded-xl transition-all cursor-pointer ${
+            isPinned
+              ? "bg-amber-100 text-amber-500 dark:bg-amber-900/40"
+              : "bg-white/60 dark:bg-slate-800/60 text-gray-300 hover:text-amber-500 opacity-70 group-hover:opacity-100"
+          }`}
+        >
+          <Star size={15} className={isPinned ? "fill-amber-500" : ""} />
+        </button>
+      )}
       
       <div className={`w-14 h-14 rounded-2xl ${tool.color} flex items-center justify-center mb-6 relative z-10 shadow-sm border border-white/50 transition-transform duration-500 group-hover:rotate-[5deg] group-hover:scale-110`}>
         {tool.icon}
@@ -259,7 +294,28 @@ export default function App() {
   const [isDarkMode, setIsDarkMode] = useState(false);
   const [isQuickOpen, setIsQuickOpen] = useState(false);
   const [quickQuery, setQuickQuery] = useState("");
+  const [homeSearch, setHomeSearch] = useState("");
+  const [homeCategory, setHomeCategory] = useState("All");
+  const [pinnedToolIds, setPinnedToolIds] = useState(() => {
+    try {
+      const saved = localStorage.getItem("pinned_tools_v1");
+      return saved ? JSON.parse(saved) : ["validator", "store-kpi", "mrp", "stock", "quotation"];
+    } catch {
+      return ["validator", "store-kpi", "mrp", "stock", "quotation"];
+    }
+  });
   const quickInputRef = useRef(null);
+
+  const togglePinTool = (id, e) => {
+    e.stopPropagation();
+    setPinnedToolIds((prev) => {
+      const next = prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id];
+      try {
+        localStorage.setItem("pinned_tools_v1", JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+  };
 
   useEffect(() => {
     const onShortcut = (e) => {
@@ -805,11 +861,11 @@ export default function App() {
           {/* Home Dashboard */}
           <div className={activeTab === "home" ? "w-full block" : "hidden"}>
             <div className="relative w-full">
-              <div className="text-center mb-12 relative z-10">
+              <div className="text-center mb-6 relative z-10">
                 <motion.h1 
                   initial={{ opacity: 0, y: -20 }}
                   animate={{ opacity: 1, y: 0 }}
-                  className="text-4xl font-medium text-[#202124] dark:text-white tracking-tight mb-3"
+                  className="text-3xl sm:text-4xl font-medium text-[#202124] dark:text-white tracking-tight mb-2"
                 >
                   Welcome to your Workspace
                 </motion.h1>
@@ -817,11 +873,89 @@ export default function App() {
                   initial={{ opacity: 0 }}
                   animate={{ opacity: 1 }}
                   transition={{ delay: 0.2 }}
-                  className="text-lg text-[#5f6368] dark:text-gray-300"
+                  className="text-sm sm:text-lg text-[#5f6368] dark:text-gray-300"
                 >
                   Select a tool below to begin your work today.
                 </motion.p>
               </div>
+
+              {/* Mobile-Friendly Search Bar & Category Chips */}
+              <div className="max-w-3xl mx-auto mb-6 space-y-3 relative z-10">
+                <div className="relative">
+                  <Search size={18} className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400" />
+                  <input
+                    type="text"
+                    value={homeSearch}
+                    onChange={(e) => setHomeSearch(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" && homeSearch.trim()) {
+                        const q = homeSearch.trim().toLowerCase();
+                        const match = TOOLS.find(
+                          (t) =>
+                            t.title.toLowerCase().includes(q) ||
+                            t.id.toLowerCase().includes(q) ||
+                            t.description.toLowerCase().includes(q)
+                        );
+                        if (match) setActiveTab(match.id);
+                      }
+                    }}
+                    placeholder="Search tool... (e.g. MRP, Stock, Proforma, Sales)"
+                    className="w-full pl-11 pr-10 py-3 rounded-2xl bg-white/85 dark:bg-slate-900/85 backdrop-blur-xl border border-white/80 dark:border-slate-700 shadow-sm text-sm text-gray-900 dark:text-white placeholder-gray-400 outline-none focus:ring-2 focus:ring-[#1a73e8]"
+                  />
+                  {homeSearch && (
+                    <button
+                      type="button"
+                      onClick={() => setHomeSearch("")}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 p-1 text-gray-400 hover:text-gray-600 cursor-pointer"
+                    >
+                      <X size={16} />
+                    </button>
+                  )}
+                </div>
+
+                <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-hide justify-start sm:justify-center">
+                  {HOME_CATEGORIES.map((cat) => (
+                    <button
+                      key={cat}
+                      type="button"
+                      onClick={() => setHomeCategory(cat)}
+                      className={`px-3.5 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-all cursor-pointer ${
+                        homeCategory === cat
+                          ? "bg-[#1a73e8] text-white shadow-sm"
+                          : "bg-white/70 dark:bg-slate-800/70 text-gray-600 dark:text-gray-300 hover:bg-white dark:hover:bg-slate-800 border border-white/80 dark:border-slate-700"
+                      }`}
+                    >
+                      {cat}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Pinned / Frequently Used Quick Strip (shown when not filtering) */}
+              {homeSearch.trim() === "" && homeCategory === "All" && pinnedToolIds.length > 0 && (
+                <div className="mb-6 relative z-10">
+                  <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-2.5 px-1">
+                    <Star size={13} className="text-amber-500 fill-amber-500" />
+                    <span>Pinned / Daily Tools</span>
+                  </div>
+                  <div className="flex items-center gap-2 overflow-x-auto pb-2 scrollbar-hide">
+                    {pinnedToolIds
+                      .map((id) => TOOLS.find((t) => t.id === id))
+                      .filter(Boolean)
+                      .map((t) => (
+                        <button
+                          key={`pin-${t.id}`}
+                          type="button"
+                          onClick={() => setActiveTab(t.id)}
+                          className="flex items-center gap-2 px-3.5 py-2 rounded-2xl bg-white/85 dark:bg-slate-900/85 border border-white/80 dark:border-slate-700 shadow-xs hover:border-[#1a73e8] transition-all shrink-0 cursor-pointer"
+                        >
+                          <span className="scale-75">{t.icon}</span>
+                          <span className="text-xs font-bold text-gray-800 dark:text-gray-100 whitespace-nowrap">{t.title}</span>
+                        </button>
+                      ))}
+                  </div>
+                </div>
+              )}
               
               <motion.div 
                 className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6 relative z-10"
@@ -834,15 +968,27 @@ export default function App() {
                   show: {
                     opacity: 1,
                     transition: {
-                      staggerChildren: 0.1
+                      staggerChildren: 0.05
                     }
                   }
                 }}
               >
-                {TOOLS.map((tool) => (
+                {TOOLS.filter((tool) => {
+                  const matchCat = homeCategory === "All" || tool.category === homeCategory;
+                  const q = homeSearch.trim().toLowerCase();
+                  const matchSearch =
+                    !q ||
+                    tool.title.toLowerCase().includes(q) ||
+                    tool.description.toLowerCase().includes(q) ||
+                    tool.id.toLowerCase().includes(q) ||
+                    (tool.category && tool.category.toLowerCase().includes(q));
+                  return matchCat && matchSearch;
+                }).map((tool) => (
                   <ToolCard 
                     key={tool.id} 
-                    tool={tool} 
+                    tool={tool}
+                    isPinned={pinnedToolIds.includes(tool.id)}
+                    onTogglePin={togglePinTool}
                     onClick={() => setActiveTab(tool.id)} 
                   />
                 ))}
