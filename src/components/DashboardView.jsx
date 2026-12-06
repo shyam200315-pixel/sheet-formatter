@@ -119,10 +119,12 @@ export default function DashboardView({
   const [scrapValue, setScrapValue] = useState(null);
   const [mpScrapValue, setMpScrapValue] = useState(null);
   const [isUploadingScrap, setIsUploadingScrap] = useState(false);
+  const [isLoadingScrap, setIsLoadingScrap] = useState(true);
 
   // Auto-load Scrap count from Stock Analyzer database
   useEffect(() => {
     const syncScrapFromCloud = async () => {
+      setIsLoadingScrap(true);
       try {
         const records = await loadStockFromCloud();
         if (!Array.isArray(records) || records.length === 0) {
@@ -159,6 +161,8 @@ export default function DashboardView({
         setMpScrapValue(mpScrap);
       } catch (err) {
         console.warn("Auto-load scrap from DB failed:", err);
+      } finally {
+        setIsLoadingScrap(false);
       }
     };
 
@@ -1224,7 +1228,12 @@ export default function DashboardView({
             <div className="p-3 rounded-full bg-[#fce8e6] text-[#c5221f] shrink-0"><Trash2 size={24} /></div>
             <div>
               <span className="text-sm text-[#5f6368] dark:text-gray-300 font-medium block whitespace-nowrap">Total Scrap</span>
-              {scrapValue !== null ? (
+              {isLoadingScrap || isUploadingScrap ? (
+                <span className="inline-flex items-center gap-2 text-sm text-[#1a73e8] dark:text-blue-400 font-medium whitespace-nowrap mt-0.5">
+                  <span className="w-4 h-4 border-2 border-[#1a73e8] border-t-transparent rounded-full animate-spin inline-block"></span>
+                  Loading...
+                </span>
+              ) : scrapValue !== null ? (
                 <span className="text-xl font-medium text-[#202124] dark:text-white">{scrapValue} Units</span>
               ) : (
                 <span className="text-sm text-[#5f6368] dark:text-gray-300 italic whitespace-nowrap">No data</span>
@@ -1232,8 +1241,10 @@ export default function DashboardView({
             </div>
           </div>
           <div className="shrink-0 flex items-center">
-            {isUploadingScrap ? (
-              <span className="text-xs text-[#5f6368] dark:text-gray-300">Loading...</span>
+            {isUploadingScrap || isLoadingScrap ? (
+              <div className="p-2" title="Loading Scrap...">
+                <span className="w-5 h-5 border-2 border-[#1a73e8] border-t-transparent rounded-full animate-spin block"></span>
+              </div>
             ) : (
               <>
                 <input type="file" accept=".xlsx, .xls" className="hidden" id="scrap-upload" onChange={handleScrapUpload} />
