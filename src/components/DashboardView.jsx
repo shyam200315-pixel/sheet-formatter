@@ -369,6 +369,8 @@ export default function DashboardView({
     const mpCommitment = mpStores.reduce((acc, name) => acc + (getStoreTarget(name, storeTargetsMap) || 0), 0) || 2940000;
     
     let mtdSales = 0;
+    let mtdBills = 0;
+    let mtdQty = 0;
     let todaySales = 0;
     let todayBills = 0;
     let todayQty = 0;
@@ -386,6 +388,8 @@ export default function DashboardView({
           billDate <= today
         ) {
           mtdSales += saleAmount;
+          mtdBills += 1;
+          mtdQty += qty;
           if (row["BILL DATE"] === todayStr) {
             todaySales += saleAmount;
             todayBills += 1;
@@ -398,6 +402,10 @@ export default function DashboardView({
     const todayNob = todayBills;
     const todayUpt = todayBills > 0 ? todayQty / todayBills : 0;
     const todayAbv = todayBills > 0 ? Math.round(todaySales / todayBills) : 0;
+    const todayAsp = todayQty > 0 ? Math.round(todaySales / todayQty) : 0;
+    const mtdUpt = mtdBills > 0 ? mtdQty / mtdBills : 0;
+    const mtdAbv = mtdBills > 0 ? Math.round(mtdSales / mtdBills) : 0;
+    const mtdAsp = mtdQty > 0 ? Math.round(mtdSales / mtdQty) : 0;
 
     const currentDRR = Math.floor(mtdSales / currentDay);
     const requiredDRR = remainingDays > 0
@@ -422,6 +430,10 @@ export default function DashboardView({
       todayNob,
       todayUpt,
       todayAbv,
+      todayAsp,
+      mtdUpt,
+      mtdAbv,
+      mtdAsp,
       currentDRR,
       requiredDRR,
       avgPerStoreToday,
@@ -593,6 +605,11 @@ export default function DashboardView({
     output += `NOB\t::\t${mpMetrics.todayNob}\n`;
     output += `UPT\t::\t${mpMetrics.todayUpt.toFixed(2)}\n`;
     output += `ABV\t::\t${Math.floor(mpMetrics.todayAbv)}\n`;
+    output += `ASP\t::\t${Math.floor(mpMetrics.todayAsp)}\n`;
+    output += `MTD KPI (MP)\t::\t\n`;
+    output += `MTD UPT\t::\t${mpMetrics.mtdUpt.toFixed(2)}\n`;
+    output += `MTD ABV\t::\t${Math.floor(mpMetrics.mtdAbv)}\n`;
+    output += `MTD ASP\t::\t${Math.floor(mpMetrics.mtdAsp)}\n`;
     output += `TOTAL STORE COUNT \t::\t${mpMetrics.storeCount}\n`;
     if (mpScrapValue !== null) {
       output += `SCRAP ITEMS\t::\t${Math.floor(mpScrapValue)}\n`;
