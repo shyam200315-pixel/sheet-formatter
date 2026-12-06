@@ -1,6 +1,7 @@
-import React, { useState, useEffect, useMemo } from 'react';
-import { Search, Tag, TrendingUp, TrendingDown, Minus, Info, Flame, Check, Copy, ExternalLink, Percent, Layers, Gift, X, Sparkles } from 'lucide-react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { Search, Tag, TrendingUp, TrendingDown, Minus, Info, Flame, Check, Copy, ExternalLink, Percent, Layers, Gift, X, Sparkles, Plus, ShoppingBag, Trash2 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
+import { getCombosForCode, get2027ItemFallback, calculateCartWithCombos } from '../utils/combo2027Offers';
 
 // Helper to compute effective offer details dynamically from MRP and Offer schemes
 function getComputedOffer(item) {
@@ -236,6 +237,10 @@ export default function MRPChecker() {
   const [sapMapping, setSapMapping] = useState({});
   const [loading, setLoading] = useState(true);
   const [copiedCode, setCopiedCode] = useState(null);
+  const [billCart, setBillCart] = useState([]);
+  const [comboRegion, setComboRegion] = useState('SOUTH+GJ+MH');
+  const [isAddingMore, setIsAddingMore] = useState(false);
+  const searchInputRef = useRef(null);
   const [recentSearches, setRecentSearches] = useState(() => {
     try {
       const saved = localStorage.getItem('mrp_recent_searches');
@@ -272,6 +277,12 @@ export default function MRPChecker() {
     if (mrpDict[q]) {
       results.push({ hanaCode: q, data: mrpDict[q], matchType: 'exact_hana' });
       addedCodes.add(q);
+    } else {
+      const fb = get2027ItemFallback(q);
+      if (fb) {
+        results.push({ hanaCode: q, data: fb, matchType: 'combo_2027_fallback' });
+        addedCodes.add(q);
+      }
     }
 
     // 2. Direct exact SAP Code match
@@ -322,17 +333,85 @@ export default function MRPChecker() {
 
   // Selected item information
   const activeItem = useMemo(() => {
-    if (selectedHanaCode && mrpDict[selectedHanaCode]) {
-      return {
-        hanaCode: selectedHanaCode,
-        data: mrpDict[selectedHanaCode]
-      };
+    if (selectedHanaCode) {
+      if (mrpDict[selectedHanaCode]) {
+        return {
+          hanaCode: selectedHanaCode,
+          data: mrpDict[selectedHanaCode]
+        };
+      }
+      const fb = get2027ItemFallback(selectedHanaCode);
+      if (fb) {
+        return {
+          hanaCode: selectedHanaCode,
+          data: fb
+        };
+      }
     }
     if (searchResults.length === 1) {
       return searchResults[0];
     }
     return null;
   }, [selectedHanaCode, searchResults, mrpDict]);
+
+  const activeItemCombos = useMemo(() => {
+    if (!activeItem?.hanaCode) return [];
+    return getCombosForCode(activeItem.hanaCode);
+  }, [activeItem]);
+
+  const cartSummary = useMemo(() => {
+    return calculateCartWithCombos(billCart, comboRegion);
+  }, [billCart, comboRegion]);
+
+  const addItemToBill = (hanaCode, itemData) => {
+    if (!hanaCode || !itemData) return;
+    const mrp = (typeof itemData.new_mrp === 'number' && itemData.new_mrp > 0)
+      ? itemData.new_mrp
+      : (typeof itemData.old_mrp === 'number' && itemData.old_mrp > 0 ? itemData.old_mrp : 0);
+    const offer = getComputedOffer(itemData);
+    const normalPrice = offer ? offer.price : mrp;
+    const offerLabel = offer ? offer.label : 'Standard MRP';
+
+    setBillCart(prev => {
+      const existing = prev.find(p => p.hanaCode === hanaCode);
+      if (existing) {
+        return prev.map(p => p.hanaCode === hanaCode ? { ...p, qty: p.qty + 1 } : p);
+      }
+      return [
+        ...prev,
+        {
+          hanaCode,
+          name: itemData.name || itemData.description || hanaCode,
+          mrp,
+          normalPrice,
+          offerLabel,
+          qty: 1,
+        }
+      ];
+    });
+    setIsAddingMore(true);
+    setSearchQuery("");
+    setSelectedHanaCode(null);
+    setTimeout(() => searchInputRef.current?.focus(), 50);
+  };
+
+  const addCodeDirectlyToBill = (code) => {
+    const clean = String(code || "").trim().toUpperCase();
+    const data = mrpDict[clean] || get2027ItemFallback(clean);
+    if (data) addItemToBill(clean, data);
+  };
+
+  const updateCartQty = (hanaCode, delta) => {
+    setBillCart(prev =>
+      prev
+        .map(p => (p.hanaCode === hanaCode ? { ...p, qty: p.qty + delta } : p))
+        .filter(p => p.qty > 0)
+    );
+  };
+
+  const removeFromCart = (hanaCode) => {
+    setBillCart(prev => prev.filter(p => p.hanaCode !== hanaCode));
+  };
 
   // Computed offer for active item
   const computedOffer = useMemo(() => {
@@ -400,9 +479,10 @@ export default function MRPChecker() {
             <Search size={22} />
           </div>
           <input
+            ref={searchInputRef}
             type="text"
             className="block w-full pl-12 pr-12 py-4 text-base sm:text-lg font-medium border-2 border-gray-200/80 dark:border-slate-700/80 rounded-2xl bg-white/80 dark:bg-slate-800/80 backdrop-blur-md shadow-inner text-gray-900 dark:text-white placeholder-gray-400 focus:outline-none focus:border-[#1a73e8] focus:ring-4 focus:ring-[#1a73e8]/10 transition-all font-mono"
-            placeholder="Enter Item Code (e.g. 19000330, 19003040, 3278, Tawa, Airfryer)..."
+            placeholder={isAddingMore && billCart.length > 0 ? "Enter 2nd / 3rd / 4th product code to add..." : "Enter Item Code (e.g. 19000330, 19003040, 3278, Tawa, Airfryer)..."}
             value={searchQuery}
             onChange={(e) => {
               setSearchQuery(e.target.value);
@@ -589,8 +669,53 @@ export default function MRPChecker() {
                     Search HSN & GST
                     <ExternalLink size={13} className="text-gray-400" />
                   </a>
+                  {/* Right: Add Product to Multi-Item / Combo Bill */}
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => addItemToBill(activeItem.hanaCode, activeItem.data)}
+                      className="flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold shadow-md transition-all cursor-pointer"
+                    >
+                      <Plus size={16} />
+                      <span>Add Product</span>
+                    </button>
+                  </div>
                 </div>
               </div>
+
+              {/* 2027 Combo Offers Notice for this Item (if any) */}
+              {activeItemCombos.length > 0 && (
+                <div className="bg-gradient-to-r from-emerald-50 to-teal-50 dark:from-emerald-950/30 dark:to-teal-950/30 rounded-2xl p-4 border border-emerald-200 dark:border-emerald-800/60 space-y-2">
+                  <div className="flex items-center justify-between flex-wrap gap-2">
+                    <div className="flex items-center gap-2 text-emerald-800 dark:text-emerald-200 font-bold text-sm">
+                      <Sparkles size={16} className="text-emerald-600" />
+                      <span>2027 Combo Offer Available ({activeItemCombos.length})</span>
+                    </div>
+                    <span className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
+                      Click "Add Product" above to build combo bill
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {activeItemCombos.map((c) => (
+                      <div key={c.id} className="bg-white/85 dark:bg-slate-900/70 rounded-xl p-3 border border-emerald-200/70 dark:border-emerald-800/40 text-xs space-y-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-bold text-slate-900 dark:text-white">{c.name}</span>
+                          <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-extrabold">
+                            ₹{c.offerPrice.toLocaleString('en-IN')}
+                          </span>
+                        </div>
+                        <div className="text-[10.5px] text-slate-500 flex items-center justify-between">
+                          <span>Region: <strong>{c.region}</strong></span>
+                          <span>Combo MRP: ₹{c.mrpTotal.toLocaleString('en-IN')}</span>
+                        </div>
+                        <div className="text-[11px] text-slate-600 dark:text-slate-300 pt-1">
+                          Items: {c.items.map(it => `${it.codes.join('/')} (${it.desc.slice(0, 24)}...)`).join(' + ')}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
 
               {/* Active Offer Hero Banner */}
               {computedOffer && (
@@ -703,8 +828,53 @@ export default function MRPChecker() {
                       </>
                     )}
                   </div>
+                  {/* Right: Add Product to Multi-Item / Combo Bill */}
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => addItemToBill(activeItem.hanaCode, activeItem.data)}
+                      className="flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold shadow-md transition-all cursor-pointer"
+                    >
+                      <Plus size={16} />
+                      <span>Add Product</span>
+                    </button>
+                  </div>
                 </div>
               </div>
+
+              {/* 2027 Combo Offers Notice for this Item (if any) */}
+              {activeItemCombos.length > 0 && (
+                <div className="bg-gradient-to-r from-emerald-50 to-teal-50 dark:from-emerald-950/30 dark:to-teal-950/30 rounded-2xl p-4 border border-emerald-200 dark:border-emerald-800/60 space-y-2">
+                  <div className="flex items-center justify-between flex-wrap gap-2">
+                    <div className="flex items-center gap-2 text-emerald-800 dark:text-emerald-200 font-bold text-sm">
+                      <Sparkles size={16} className="text-emerald-600" />
+                      <span>2027 Combo Offer Available ({activeItemCombos.length})</span>
+                    </div>
+                    <span className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
+                      Click "Add Product" above to build combo bill
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {activeItemCombos.map((c) => (
+                      <div key={c.id} className="bg-white/85 dark:bg-slate-900/70 rounded-xl p-3 border border-emerald-200/70 dark:border-emerald-800/40 text-xs space-y-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-bold text-slate-900 dark:text-white">{c.name}</span>
+                          <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-extrabold">
+                            ₹{c.offerPrice.toLocaleString('en-IN')}
+                          </span>
+                        </div>
+                        <div className="text-[10.5px] text-slate-500 flex items-center justify-between">
+                          <span>Region: <strong>{c.region}</strong></span>
+                          <span>Combo MRP: ₹{c.mrpTotal.toLocaleString('en-IN')}</span>
+                        </div>
+                        <div className="text-[11px] text-slate-600 dark:text-slate-300 pt-1">
+                          Items: {c.items.map(it => `${it.codes.join('/')} (${it.desc.slice(0, 24)}...)`).join(' + ')}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
 
               {/* All Active Offers & Schemes Section */}
               {activeItem.data.offers && activeItem.data.offers.length > 0 && (
@@ -764,8 +934,53 @@ export default function MRPChecker() {
                       <strong className="text-emerald-600 dark:text-emerald-400 font-bold">Flat 45% OFF</strong> on Same-Category Exchange (Old Cookware for Cookware/Cooker; Old Cooktop for Hob/Chimney).
                     </p>
                   </div>
+                  {/* Right: Add Product to Multi-Item / Combo Bill */}
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => addItemToBill(activeItem.hanaCode, activeItem.data)}
+                      className="flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold shadow-md transition-all cursor-pointer"
+                    >
+                      <Plus size={16} />
+                      <span>Add Product</span>
+                    </button>
+                  </div>
                 </div>
               </div>
+
+              {/* 2027 Combo Offers Notice for this Item (if any) */}
+              {activeItemCombos.length > 0 && (
+                <div className="bg-gradient-to-r from-emerald-50 to-teal-50 dark:from-emerald-950/30 dark:to-teal-950/30 rounded-2xl p-4 border border-emerald-200 dark:border-emerald-800/60 space-y-2">
+                  <div className="flex items-center justify-between flex-wrap gap-2">
+                    <div className="flex items-center gap-2 text-emerald-800 dark:text-emerald-200 font-bold text-sm">
+                      <Sparkles size={16} className="text-emerald-600" />
+                      <span>2027 Combo Offer Available ({activeItemCombos.length})</span>
+                    </div>
+                    <span className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
+                      Click "Add Product" above to build combo bill
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {activeItemCombos.map((c) => (
+                      <div key={c.id} className="bg-white/85 dark:bg-slate-900/70 rounded-xl p-3 border border-emerald-200/70 dark:border-emerald-800/40 text-xs space-y-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-bold text-slate-900 dark:text-white">{c.name}</span>
+                          <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-extrabold">
+                            ₹{c.offerPrice.toLocaleString('en-IN')}
+                          </span>
+                        </div>
+                        <div className="text-[10.5px] text-slate-500 flex items-center justify-between">
+                          <span>Region: <strong>{c.region}</strong></span>
+                          <span>Combo MRP: ₹{c.mrpTotal.toLocaleString('en-IN')}</span>
+                        </div>
+                        <div className="text-[11px] text-slate-600 dark:text-slate-300 pt-1">
+                          Items: {c.items.map(it => `${it.codes.join('/')} (${it.desc.slice(0, 24)}...)`).join(' + ')}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
 
               {/* Source Info Badges */}
               {activeItem.data.mrp_source === "bulk_file" ? (
@@ -814,6 +1029,202 @@ export default function MRPChecker() {
             </motion.div>
           )}
         </AnimatePresence>
+
+        {/* =================================================================== */}
+        {/* MULTI-PRODUCT & 2027 COMBO BILL CALCULATOR (SHOWN AFTER ADD PRODUCT) */}
+        {/* =================================================================== */}
+        {billCart.length > 0 && (
+          <div className="mt-8 pt-6 border-t-2 border-dashed border-gray-200 dark:border-slate-700 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <div className="p-2 rounded-xl bg-emerald-100 dark:bg-emerald-900/40 text-emerald-700 dark:text-emerald-300">
+                  <ShoppingBag size={20} />
+                </div>
+                <div>
+                  <h3 className="text-base sm:text-lg font-bold text-gray-900 dark:text-white">
+                    Customer Bill &amp; 2027 Combo Calculator ({cartSummary.totalUnits} Items)
+                  </h3>
+                  <p className="text-xs text-gray-500 dark:text-gray-400">
+                    Upar search bar mein next product code daal kar select karein aur <strong>Add Product</strong> dabayein
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                {/* Region Selector */}
+                <div className="flex bg-gray-100 dark:bg-slate-800 p-1 rounded-xl gap-1">
+                  {[
+                    { id: 'SOUTH+GJ+MH', label: 'SOUTH + GJ + MH' },
+                    { id: 'ROI', label: 'ROI' }
+                  ].map(reg => (
+                    <button
+                      key={reg.id}
+                      type="button"
+                      onClick={() => setComboRegion(reg.id)}
+                      className={`px-2.5 py-1 text-[11px] font-bold rounded-lg cursor-pointer transition-all ${
+                        comboRegion === reg.id
+                          ? 'bg-[#1a73e8] text-white shadow-sm'
+                          : 'text-gray-600 dark:text-gray-300'
+                      }`}
+                    >
+                      {reg.label}
+                    </button>
+                  ))}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setBillCart([]);
+                    setIsAddingMore(false);
+                  }}
+                  className="px-3 py-1.5 text-xs font-bold rounded-xl bg-rose-50 text-rose-600 hover:bg-rose-100 cursor-pointer"
+                >
+                  Clear Bill
+                </button>
+              </div>
+            </div>
+
+            {/* Added Items List */}
+            <div className="space-y-2">
+              {billCart.map((item) => (
+                <div
+                  key={item.hanaCode}
+                  className="flex flex-wrap items-center justify-between gap-3 p-3 rounded-xl bg-gray-50 dark:bg-slate-800/70 border border-gray-200 dark:border-slate-700"
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono text-xs font-bold text-[#1a73e8] dark:text-blue-400">
+                        {item.hanaCode}
+                      </span>
+                      <span className="text-sm font-semibold text-gray-900 dark:text-white truncate">
+                        {item.name}
+                      </span>
+                    </div>
+                    <div className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
+                      Updated MRP: <strong>₹{item.mrp.toLocaleString('en-IN')}</strong> • Normal Offer: <strong className="text-emerald-600 dark:text-emerald-400">₹{item.normalPrice.toLocaleString('en-IN')}</strong> ({item.offerLabel})
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    <div className="flex items-center bg-white dark:bg-slate-900 border border-gray-200 dark:border-slate-700 rounded-lg">
+                      <button
+                        type="button"
+                        onClick={() => updateCartQty(item.hanaCode, -1)}
+                        className="px-2.5 py-1 text-xs font-bold text-gray-600 hover:text-rose-600 cursor-pointer"
+                      >
+                        -
+                      </button>
+                      <span className="px-2 text-xs font-bold text-gray-900 dark:text-white">{item.qty}</span>
+                      <button
+                        type="button"
+                        onClick={() => updateCartQty(item.hanaCode, 1)}
+                        className="px-2.5 py-1 text-xs font-bold text-gray-600 hover:text-emerald-600 cursor-pointer"
+                      >
+                        +
+                      </button>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => removeFromCart(item.hanaCode)}
+                      className="p-1.5 text-gray-400 hover:text-rose-600 cursor-pointer"
+                      title="Remove"
+                    >
+                      <Trash2 size={15} />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            {/* Matched 2027 Combos */}
+            {cartSummary.appliedCombos.length > 0 && (
+              <div className="bg-emerald-50/90 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800 rounded-2xl p-4 space-y-2">
+                <div className="text-xs font-bold uppercase tracking-wider text-emerald-800 dark:text-emerald-300 flex items-center gap-1.5">
+                  <Sparkles size={14} /> Applied 2027 Combos ({cartSummary.appliedCombos.length})
+                </div>
+                {cartSummary.appliedCombos.map((ac, idx) => (
+                  <div key={idx} className="flex flex-wrap items-center justify-between gap-2 bg-white dark:bg-slate-900 p-3 rounded-xl border border-emerald-200/80 dark:border-emerald-800/50">
+                    <div>
+                      <div className="text-sm font-bold text-gray-900 dark:text-white">
+                        {ac.combo.name} <span className="text-[11px] font-semibold text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full ml-1">{ac.combo.region}</span>
+                      </div>
+                      <div className="text-xs text-gray-500 mt-0.5">
+                        {ac.matchedUnits.map(u => u.hanaCode).join(' + ')} • Combo MRP: ₹{ac.mrpSum.toLocaleString('en-IN')}
+                      </div>
+                    </div>
+                    <div className="text-right">
+                      <div className="text-base font-extrabold text-emerald-600 dark:text-emerald-400">
+                        ₹{ac.combo.offerPrice.toLocaleString('en-IN')}
+                      </div>
+                      {ac.savingsVsNormal > 0 && (
+                        <div className="text-[11px] font-bold text-emerald-700">
+                          Extra Saved ₹{ac.savingsVsNormal.toLocaleString('en-IN')}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {/* Partial Combo Hints */}
+            {cartSummary.hints.length > 0 && (
+              <div className="bg-amber-50/80 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-800/50 rounded-2xl p-3.5 space-y-2">
+                <div className="text-xs font-bold text-amber-800 dark:text-amber-300">
+                  💡 Combo Unlock Hints (1 aur item add karne par 2027 Combo mil jayega):
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {cartSummary.hints.map((h) => (
+                    <div key={h.combo.id} className="flex items-center gap-2 bg-white dark:bg-slate-900 px-3 py-1.5 rounded-xl border border-amber-200 text-xs">
+                      <span className="text-gray-700 dark:text-gray-200">
+                        <strong>{h.combo.name}</strong> @ <strong>₹{h.combo.offerPrice.toLocaleString('en-IN')}</strong> — Add:
+                      </span>
+                      {h.missingSlots.map((slot, sIdx) => (
+                        <button
+                          key={sIdx}
+                          type="button"
+                          onClick={() => addCodeDirectlyToBill(slot.codes[0])}
+                          className="px-2 py-0.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-white font-bold cursor-pointer"
+                        >
+                          + {slot.codes.join('/')}
+                        </button>
+                      ))}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Final Total Summary Bar */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 bg-gradient-to-r from-slate-900 to-blue-950 text-white p-4 sm:p-5 rounded-2xl shadow-lg">
+              <div>
+                <div className="text-[11px] text-slate-300 uppercase font-semibold">Total Updated MRP</div>
+                <div className="text-lg font-bold line-through text-slate-300">
+                  ₹{cartSummary.totalMrp.toLocaleString('en-IN')}
+                </div>
+              </div>
+              <div>
+                <div className="text-[11px] text-slate-300 uppercase font-semibold">Normal Offer Total</div>
+                <div className="text-lg font-bold text-blue-200">
+                  ₹{cartSummary.totalNormalPrice.toLocaleString('en-IN')}
+                </div>
+              </div>
+              <div>
+                <div className="text-[11px] text-emerald-300 uppercase font-semibold">Total Savings</div>
+                <div className="text-lg font-bold text-emerald-400">
+                  ₹{cartSummary.totalSavingsVsMrp.toLocaleString('en-IN')}
+                </div>
+              </div>
+              <div className="bg-white/10 rounded-xl p-2.5 text-right">
+                <div className="text-[11px] text-amber-300 uppercase font-bold">Final Payable Price</div>
+                <div className="text-2xl font-extrabold text-white">
+                  ₹{cartSummary.finalPayable.toLocaleString('en-IN')}
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );
