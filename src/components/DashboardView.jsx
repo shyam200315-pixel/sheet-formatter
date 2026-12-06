@@ -496,7 +496,11 @@ export default function DashboardView({
     const end = new Date(endParts[0], endParts[1] - 1, endParts[2]);
     end.setHours(23, 59, 59, 999);
 
+    const hasBillCountCol = jsonData.some(
+      (r) => r["BILL COUNT"] !== undefined && r["BILL COUNT"] !== ""
+    );
     const storeStats = {};
+    const seenVouchersByStore = {};
 
     for (const row of jsonData) {
       const billDate = parseBillDate(row["BILL DATE"]);
@@ -505,8 +509,12 @@ export default function DashboardView({
       if (billDate >= start && billDate <= end) {
         const rawStore = row["BRANCH NAME"] || "UNKNOWN";
         const storeName = normalizeStoreName(rawStore) || rawStore;
-        const voucher = String(row["NEW VOUCHER NO."] || "");
+        const voucher = String(row["NEW VOUCHER NO."] || "").trim();
         const qty = Number(row["NET QTY"]) || 0;
+        const category = String(row["CATEGORY"] || "").trim().toUpperCase();
+        const itemDesc = String(row["ITEM DESCRIPTION"] || "").toUpperCase();
+        const isExchangeReturnRow = category === "EXCHANGE" || itemDesc.includes("-EXCHANGE RETURN");
+        const billCountVal = Number(row["BILL COUNT"]) || 0;
         const sale = Number(row["NET SALE AMOUNT"]) || 0;
         const cashAmt = Number(row["CASH AMOUNT"]) || 0;
         const debitCreditAmt = Number(row["Debit/Credit"]) || 0;
@@ -528,19 +536,39 @@ export default function DashboardView({
             biBills: 0,
             exBills: 0
           };
+          seenVouchersByStore[storeName] = new Set();
         }
 
         const stats = storeStats[storeName];
         stats.totalSale += sale;
-        stats.totalQty += qty;
-        stats.totalBills += 1;
+        if (!isExchangeReturnRow) {
+          stats.totalQty += qty;
+        }
 
-        if (isCash) stats.cashBills += 1;
-        if (isOnline) stats.onlineBills += 1;
-        
-        if (voucher.includes('RI-')) stats.riBills += 1;
-        if (voucher.includes('BI-')) stats.biBills += 1;
-        if (voucher.includes('EX-')) stats.exBills += 1;
+        let isCountableBill = false;
+        let billWeight = 1;
+        if (hasBillCountCol) {
+          isCountableBill = billCountVal > 0;
+          billWeight = billCountVal;
+        } else if (voucher) {
+          if (!seenVouchersByStore[storeName].has(voucher)) {
+            seenVouchersByStore[storeName].add(voucher);
+            isCountableBill = true;
+          }
+        } else {
+          isCountableBill = true;
+        }
+
+        if (isCountableBill) {
+          stats.totalBills += billWeight;
+
+          if (isCash) stats.cashBills += billWeight;
+          if (isOnline) stats.onlineBills += billWeight;
+          
+          if (voucher.includes('RI-')) stats.riBills += billWeight;
+          if (voucher.includes('BI-')) stats.biBills += billWeight;
+          if (voucher.includes('EX-')) stats.exBills += billWeight;
+        }
       }
     }
 
