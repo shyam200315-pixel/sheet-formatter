@@ -1,22 +1,11 @@
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useRef, lazy, Suspense } from "react";
 import * as XLSX from "xlsx";
 import { findHeaderRowIndex, getTargetDate, parseBillDate, appendHistoricalData, syncDailyRowsToHistoricalData, syncDailyRowsToDeadStockData, syncDailyRowsToLoyaltyAudit, loadHistoricalData, MASTER_STORES, normalizeStoreName, getKnownStores, saveKnownStores } from "./helpers";
 import FileDropZone from "./components/FileDropZone";
-import DashboardView from "./components/DashboardView";
-import OrderProcessing from "./components/OrderProcessing";
-import RequirementGenerator from "./components/RequirementGenerator";
-import MRPChecker from "./components/MRPChecker";
-import SecretBillGenerator from "./components/SecretBillGenerator";
-import QuotationGenerator from "./components/QuotationGenerator";
-import StockAnalyzer from "./components/StockAnalyzer";
-import InwardTracker from "./components/InwardTracker";
-import BestSellers from "./components/BestSellers";
-import SuggestiveStock from "./components/SuggestiveStock";
-import StorageManager from "./components/StorageManager";
 import MacDock from "./components/MacDock";
 import { motion, AnimatePresence } from "framer-motion";
 import SpaceBackground from "./components/SpaceBackground";
-import { Sun, Moon, Settings } from "lucide-react";
+import { Sun, Moon, Settings, Search, X } from "lucide-react";
 import { Toaster, toast } from 'react-hot-toast';
 import { renderProgressToast } from "./components/ProgressToast";
 import { 
@@ -34,17 +23,29 @@ import {
   ShieldAlert,
   Sparkles
 } from 'lucide-react';
-import HistoricalSales from "./components/HistoricalSales";
-import DeadStockAnalyzer from "./components/DeadStockAnalyzer";
-import InstitutionalChecker from "./components/InstitutionalChecker";
-import StoreCashAnalyzer from "./components/StoreCashAnalyzer";
-import WooqerReports from "./components/WooqerReports";
-import LoyaltyAudit from "./components/LoyaltyAudit";
-import StoreKPIAnalytics from "./components/StoreKPIAnalytics";
 import TargetUpdateModal from "./components/TargetUpdateModal";
 import { getLocalStoreTargets, calculateGrandTotalTarget, saveLocalStoreTargets } from "./targetManager";
 import { loadTargetsFromCloud, subscribeToTargetUpdates } from "./firebaseConfig";
 import { Lock, Wallet, FileCheck, Sliders, BarChart3 } from 'lucide-react';
+
+const DashboardView = lazy(() => import("./components/DashboardView"));
+const OrderProcessing = lazy(() => import("./components/OrderProcessing"));
+const RequirementGenerator = lazy(() => import("./components/RequirementGenerator"));
+const MRPChecker = lazy(() => import("./components/MRPChecker"));
+const SecretBillGenerator = lazy(() => import("./components/SecretBillGenerator"));
+const QuotationGenerator = lazy(() => import("./components/QuotationGenerator"));
+const StockAnalyzer = lazy(() => import("./components/StockAnalyzer"));
+const InwardTracker = lazy(() => import("./components/InwardTracker"));
+const BestSellers = lazy(() => import("./components/BestSellers"));
+const SuggestiveStock = lazy(() => import("./components/SuggestiveStock"));
+const StorageManager = lazy(() => import("./components/StorageManager"));
+const HistoricalSales = lazy(() => import("./components/HistoricalSales"));
+const DeadStockAnalyzer = lazy(() => import("./components/DeadStockAnalyzer"));
+const InstitutionalChecker = lazy(() => import("./components/InstitutionalChecker"));
+const StoreCashAnalyzer = lazy(() => import("./components/StoreCashAnalyzer"));
+const WooqerReports = lazy(() => import("./components/WooqerReports"));
+const LoyaltyAudit = lazy(() => import("./components/LoyaltyAudit"));
+const StoreKPIAnalytics = lazy(() => import("./components/StoreKPIAnalytics"));
 
 const TOOLS = [
   {
@@ -256,6 +257,24 @@ export default function App() {
   const [activeTab, setActiveTab] = useState("home");
   const [visitedTabs, setVisitedTabs] = useState(() => new Set(["home"]));
   const [isDarkMode, setIsDarkMode] = useState(false);
+  const [isQuickOpen, setIsQuickOpen] = useState(false);
+  const [quickQuery, setQuickQuery] = useState("");
+  const quickInputRef = useRef(null);
+
+  useEffect(() => {
+    const onShortcut = (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setIsQuickOpen((prev) => !prev);
+        setQuickQuery("");
+        setTimeout(() => quickInputRef.current?.focus(), 40);
+      } else if (e.key === "Escape") {
+        setIsQuickOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onShortcut);
+    return () => window.removeEventListener("keydown", onShortcut);
+  }, []);
 
   useEffect(() => {
     if (activeTab) {
@@ -735,6 +754,22 @@ export default function App() {
           </div>
         
             {/* Navigation / Header Actions */}
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setIsQuickOpen(true);
+                  setQuickQuery("");
+                  setTimeout(() => quickInputRef.current?.focus(), 40);
+                }}
+                className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-white/70 dark:bg-slate-800/80 border border-gray-200 dark:border-slate-700 text-xs font-medium text-gray-600 dark:text-gray-300 hover:border-[#1a73e8] cursor-pointer shadow-xs"
+                title="Quick Switch Tools (Ctrl+K)"
+              >
+                <Search size={13} />
+                <span className="hidden sm:inline">Quick Jump</span>
+                <kbd className="hidden md:inline-block px-1.5 py-0.5 text-[10px] font-mono bg-gray-100 dark:bg-slate-700 rounded">Ctrl+K</kbd>
+              </button>
+            </div>
 
           {activeTab === "validator" && !reportData && (
             <div className="hidden md:flex items-center gap-6">
@@ -759,6 +794,14 @@ export default function App() {
 
 
         <main className="flex-1 w-full max-w-7xl mx-auto px-3 sm:px-4 md:px-6 py-4 sm:py-8 relative z-10">
+          <Suspense
+            fallback={
+              <div className="flex items-center justify-center py-24 text-sm font-medium text-gray-500 dark:text-gray-400">
+                <div className="w-6 h-6 border-2 border-[#1a73e8] border-t-transparent rounded-full animate-spin mr-3"></div>
+                Loading module...
+              </div>
+            }
+          >
           {/* Home Dashboard */}
           <div className={activeTab === "home" ? "w-full block" : "hidden"}>
             <div className="relative w-full">
@@ -982,7 +1025,71 @@ export default function App() {
               <StoreKPIAnalytics onBack={() => setActiveTab("home")} storeTargetsMap={storeTargetsMap} />
             </div>
           )}
+          </Suspense>
         </main>
+
+        {/* Ctrl+K Quick Tool Switcher Modal */}
+        {isQuickOpen && (
+          <div
+            className="fixed inset-0 z-50 flex items-start justify-center pt-20 px-4 bg-black/50 backdrop-blur-xs"
+            onClick={() => setIsQuickOpen(false)}
+          >
+            <div
+              className="w-full max-w-lg bg-white dark:bg-slate-900 border border-gray-200 dark:border-slate-700 rounded-2xl shadow-2xl overflow-hidden"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-center gap-2.5 px-4 py-3 border-b border-gray-100 dark:border-slate-800">
+                <Search size={16} className="text-gray-400" />
+                <input
+                  ref={quickInputRef}
+                  type="text"
+                  value={quickQuery}
+                  onChange={(e) => setQuickQuery(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      const matches = TOOLS.filter(t =>
+                        t.title.toLowerCase().includes(quickQuery.toLowerCase()) ||
+                        t.id.toLowerCase().includes(quickQuery.toLowerCase())
+                      );
+                      if (matches.length > 0) {
+                        setActiveTab(matches[0].id);
+                        setIsQuickOpen(false);
+                      }
+                    }
+                  }}
+                  placeholder="Jump to tool (e.g. Daily Sales, MRP, Stock, Proforma, KPI)..."
+                  className="flex-1 bg-transparent text-sm text-gray-900 dark:text-white outline-none"
+                />
+                <button onClick={() => setIsQuickOpen(false)} className="text-gray-400 hover:text-gray-600 cursor-pointer">
+                  <X size={16} />
+                </button>
+              </div>
+              <div className="max-h-72 overflow-y-auto p-2 space-y-1">
+                {TOOLS.filter(t =>
+                  !quickQuery.trim() ||
+                  t.title.toLowerCase().includes(quickQuery.toLowerCase()) ||
+                  t.id.toLowerCase().includes(quickQuery.toLowerCase())
+                ).map(t => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => {
+                      setActiveTab(t.id);
+                      setIsQuickOpen(false);
+                    }}
+                    className="w-full flex items-center justify-between px-3 py-2 rounded-xl hover:bg-blue-50 dark:hover:bg-slate-800 text-left cursor-pointer transition-colors"
+                  >
+                    <div className="flex items-center gap-3">
+                      <span className="scale-75">{t.icon}</span>
+                      <span className="text-sm font-semibold text-gray-800 dark:text-gray-100">{t.title}</span>
+                    </div>
+                    <span className="text-[11px] font-mono text-gray-400">{t.id}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* macOS Dock */}
         {activeTab !== "home" && (

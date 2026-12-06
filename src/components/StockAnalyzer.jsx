@@ -202,6 +202,7 @@ export default function StockAnalyzer() {
   const [searchTerm, setSearchTerm] = useState("");
   const [debouncedSearchTerm, setDebouncedSearchTerm] = useState("");
   const [expandedRows, setExpandedRows] = useState(new Set());
+  const [lastSyncedAt, setLastSyncedAt] = useState(null);
 
   useEffect(() => {
     if (!searchTerm) {
@@ -224,6 +225,7 @@ export default function StockAnalyzer() {
           fileName: records[0]._fileName || "Closing Stock File",
           uploadedAt: records[0]._uploadedAt || null
         });
+        setLastSyncedAt(new Date());
         if (showToast) toast.success("Stock data synced from database!");
       } else {
         setStockData(null);
@@ -835,6 +837,11 @@ export default function StockAnalyzer() {
                 <span className="text-xs px-2.5 py-1 rounded-full bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/20 flex items-center gap-1.5 font-medium">
                   <Calendar size={12} />
                   Data Date: {formatUploadedDate(stockMeta.uploadedAt)}
+                </span>
+              )}
+              {lastSyncedAt && (
+                <span className="text-xs px-2.5 py-1 rounded-full bg-blue-500/10 text-[#1a73e8] border border-blue-500/20 font-medium">
+                  Synced {lastSyncedAt.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" })}
                 </span>
               )}
               {isSyncingCloud && (

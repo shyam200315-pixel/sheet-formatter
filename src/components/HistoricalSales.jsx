@@ -267,7 +267,11 @@ export default function HistoricalSales() {
         }
       }
 
-      const q = qtyKey && row[qtyKey] !== undefined ? (+row[qtyKey] || 0) : (parseFloat(getRowVal(row, QTY_KEYS, "qty")) || 0);
+      const rawCat = String(row["CATEGORY"] || row["category"] || "").trim().toUpperCase();
+      const rawDesc = String(row["ITEM DESCRIPTION"] || row["itemDesc"] || "").toUpperCase();
+      const isExchangeReturnRow = rawCat === "EXCHANGE" || rawDesc.includes("-EXCHANGE RETURN");
+      const rawQ = qtyKey && row[qtyKey] !== undefined ? (+row[qtyKey] || 0) : (parseFloat(getRowVal(row, QTY_KEYS, "qty")) || 0);
+      const q = isExchangeReturnRow ? 0 : rawQ;
       const a = amtKey && row[amtKey] !== undefined ? (+row[amtKey] || 0) : (parseFloat(getRowVal(row, AMOUNT_KEYS, "amount")) || 0);
       const b = (billKey && row[billKey] !== undefined && row[billKey] !== null && String(row[billKey]).trim() !== "")
         ? String(row[billKey]).trim()

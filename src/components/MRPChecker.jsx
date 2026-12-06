@@ -418,6 +418,33 @@ export default function MRPChecker() {
     setBillCart(prev => prev.filter(p => p.hanaCode !== hanaCode));
   };
 
+  const handleCopyCustomerQuote = () => {
+    if (!billCart.length) return;
+    const lines = [
+      `*PIGEON STORE — OFFER QUOTE*`,
+      `━━━━━━━━━━━━━━━━━━━━`,
+      ...billCart.map((item, idx) => {
+        const eff = cartSummary.itemEffectiveMap?.[item.hanaCode];
+        const unitPrice = eff ? eff.unitPrice : item.normalPrice;
+        return `${idx + 1}. *${item.name}* (${item.hanaCode}) × ${item.qty}\n   MRP: ~₹${item.mrp.toLocaleString('en-IN')}~ → Offer: ₹${unitPrice.toLocaleString('en-IN')}`;
+      }),
+    ];
+    if (cartSummary.appliedCombos.length > 0) {
+      lines.push(`\n*2027 Combos Applied:*`);
+      cartSummary.appliedCombos.forEach((ac) => {
+        lines.push(`• ${ac.combo.name}: *₹${ac.combo.offerPrice.toLocaleString('en-IN')}*`);
+      });
+    }
+    lines.push(
+      `━━━━━━━━━━━━━━━━━━━━`,
+      `• *Total Updated MRP:* ₹${cartSummary.totalMrp.toLocaleString('en-IN')}`,
+      `• *Total Savings:* ₹${cartSummary.totalSavingsVsMrp.toLocaleString('en-IN')}`,
+      `• *Final Payable Price:* *₹${cartSummary.finalPayable.toLocaleString('en-IN')}*`
+    );
+    navigator.clipboard.writeText(lines.join('\n'));
+    handleCopy(lines.join('\n'), 'quote');
+  };
+
   // Computed offer for active item
   const computedOffer = useMemo(() => {
     if (!activeItem || !activeItem.data) return null;
@@ -1091,6 +1118,15 @@ export default function MRPChecker() {
                     </button>
                   ))}
                 </div>
+
+                <button
+                  type="button"
+                  onClick={handleCopyCustomerQuote}
+                  className="px-3 py-1.5 text-xs font-bold rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white flex items-center gap-1.5 cursor-pointer shadow-xs"
+                >
+                  {copiedCode === 'quote' ? <Check size={13} /> : <Copy size={13} />}
+                  <span>{copiedCode === 'quote' ? 'Copied Quote!' : 'Copy Quote'}</span>
+                </button>
 
                 <button
                   type="button"

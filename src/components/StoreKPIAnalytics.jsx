@@ -109,6 +109,7 @@ export default function StoreKPIAnalytics({ onBack = null }) {
   const [showCompareBox, setShowCompareBox] = useState(false);
   const [showTopStoresModal, setShowTopStoresModal] = useState(false);
   const [topLimitCount, setTopLimitCount] = useState(5);
+  const [lastSyncedAt, setLastSyncedAt] = useState(null);
   const storePickerRef = useRef(null);
 
   useEffect(() => {
@@ -127,6 +128,7 @@ export default function StoreKPIAnalytics({ onBack = null }) {
     try {
       const data = await loadHistoricalData();
       setCloudRows(Array.isArray(data) ? data : []);
+      setLastSyncedAt(new Date());
       if (isManual) toast.success("Cloud sales database refreshed!");
     } catch (err) {
       console.error("StoreKPIAnalytics load error:", err);
@@ -542,6 +544,11 @@ export default function StoreKPIAnalytics({ onBack = null }) {
                 <span className="px-2 py-0.5 text-[11px] font-semibold rounded-full bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300">
                   {indexed.stores.length} Stores • {indexed.months.length} Months
                 </span>
+                {lastSyncedAt && (
+                  <span className="px-2 py-0.5 text-[11px] font-semibold rounded-full bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300">
+                    Synced {lastSyncedAt.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" })}
+                  </span>
+                )}
                 {dataSourceMode === "local" && localFileName && (
                   <span className="px-2 py-0.5 text-[11px] font-semibold rounded-full bg-amber-100 text-amber-800 flex items-center gap-1">
                     Excel: {localFileName}

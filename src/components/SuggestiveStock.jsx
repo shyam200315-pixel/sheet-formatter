@@ -154,6 +154,17 @@ export default function SuggestiveStock({ onBack }) {
   const [targetCoverDays, setTargetCoverDays] = useState(15); // 15 | 30
   const [topLimit, setTopLimit] = useState(10); // 5 | 10 | 15 | 20 | 30 | 0 (All)
   const [searchTerm, setSearchTerm] = useState("");
+  const [debouncedSearchTerm, setDebouncedSearchTerm] = useState("");
+  const [lastSyncedAt, setLastSyncedAt] = useState(null);
+
+  useEffect(() => {
+    if (!searchTerm) {
+      setDebouncedSearchTerm("");
+      return;
+    }
+    const timer = setTimeout(() => setDebouncedSearchTerm(searchTerm), 200);
+    return () => clearTimeout(timer);
+  }, [searchTerm]);
 
   const isGrandTotalOrBlank = (branchName) => {
     const b = String(branchName || "").trim().toUpperCase();
@@ -201,6 +212,7 @@ export default function SuggestiveStock({ onBack }) {
 
       setSalesRows(resolvedSales);
       setStockRows(Array.isArray(cloudStock) ? cloudStock : []);
+      setLastSyncedAt(new Date());
       if (manual) toast.success("Sales & Closing Stock synced!");
     } catch (err) {
       console.error("SuggestiveStock load error:", err);
@@ -230,9 +242,10 @@ export default function SuggestiveStock({ onBack }) {
     };
   }, [isAuthenticated]);
 
-  const { storeList, storeSuggestions, latestSalesDate, effectiveDays } = useMemo(() => {
+  // Heavy base aggregation: only runs when salesRows, stockRows, or windowDays change
+  const preparedBase = useMemo(() => {
     if (!salesRows.length || !stockRows.length) {
-      return { storeList: [], storeSuggestions: [], latestSalesDate: null, effectiveDays: 60 };
+      return { storeList: [], stockMap: new Map(), salesByStore: new Map(), latestSalesDate: null, effectiveDays: 60 };
     }
 
     // 1. Build Closing Stock map: storeKey -> itemCode -> { stock, damageStock, desc, category }
@@ -345,13 +358,31 @@ export default function SuggestiveStock({ onBack }) {
     }
 
     const sortedStores = Array.from(storeNamesSet).sort();
-    const searchLower = searchTerm.trim().toLowerCase();
 
-    // 4. Compute Top 10 Suggestive Stock per store (Req Qty capped at max 6)
+    return {
+      storeList: sortedStores,
+      stockMap,
+      salesByStore,
+      latestSalesDate: maxDate,
+      effectiveDays: calcDays,
+    };
+  }, [salesRows, stockRows, windowDays]);
+
+  const { storeList, latestSalesDate, effectiveDays } = preparedBase;
+
+  // Lightweight filter/sort pass: runs on filter/search changes without rebuilding maps
+  const storeSuggestions = useMemo(() => {
+    const { storeList: sortedStores, stockMap, salesByStore, effectiveDays: calcDays } = preparedBase;
+    if (!sortedStores.length) return [];
+
+    const searchLower = debouncedSearchTerm.trim().toLowerCase();
+    const isNoneStore = selectedStores.includes("__NONE__");
+    const selectedSet = selectedStores.length > 0 && !isNoneStore ? new Set(selectedStores) : null;
+
     const results = [];
     for (const store of sortedStores) {
-      if (selectedStores.includes("__NONE__")) continue;
-      if (selectedStores.length > 0 && !selectedStores.includes(store)) continue;
+      if (isNoneStore) continue;
+      if (selectedSet && !selectedSet.has(store)) continue;
 
       const storeSalesMap = salesByStore.get(store);
       if (!storeSalesMap) continue;
@@ -408,13 +439,8 @@ export default function SuggestiveStock({ onBack }) {
       }
     }
 
-    return {
-      storeList: sortedStores,
-      storeSuggestions: results,
-      latestSalesDate: maxDate,
-      effectiveDays: calcDays,
-    };
-  }, [salesRows, stockRows, selectedStores, windowDays, maxStockThreshold, targetCoverDays, topLimit, searchTerm]);
+    return results;
+  }, [preparedBase, selectedStores, maxStockThreshold, targetCoverDays, topLimit, debouncedSearchTerm]);
 
   const handleExportExcel = async () => {
     if (!storeSuggestions.length) {
@@ -570,6 +596,11 @@ export default function SuggestiveStock({ onBack }) {
               {latestSalesDate && (
                 <span className="text-xs text-gray-500 dark:text-gray-400 flex items-center gap-1">
                   <Database size={12} /> Sales till {latestSalesDate.toLocaleDateString("en-IN")}
+                </span>
+              )}
+              {lastSyncedAt && (
+                <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300">
+                  Synced {lastSyncedAt.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" })}
                 </span>
               )}
             </div>

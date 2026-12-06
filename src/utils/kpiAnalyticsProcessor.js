@@ -211,8 +211,16 @@ export function indexSalesRows(rawRows) {
       }
     }
 
+    const rawCatVal = pickFast(row, catKey, catList, CATEGORY_KEYS);
+    const catRaw = rawCatVal ? String(rawCatVal).trim().toUpperCase() : "";
+    if (catRaw) hasCategories = true;
+
+    const itemDescUpper = String(row["ITEM DESCRIPTION"] || row["itemDesc"] || "").toUpperCase();
+    const isExchangeReturnRow = catRaw === "EXCHANGE" || itemDescUpper.includes("-EXCHANGE RETURN");
+
     const rawQty = pickFast(row, qtyKey, qtyList, QTY_KEYS);
-    const q = rawQty !== undefined && rawQty !== "" ? (Number(String(rawQty).replace(/,/g, "")) || 0) : 0;
+    const rawQtyNum = rawQty !== undefined && rawQty !== "" ? (Number(String(rawQty).replace(/,/g, "")) || 0) : 0;
+    const q = isExchangeReturnRow ? 0 : rawQtyNum;
 
     const rawAmt = pickFast(row, amtKey, amtList, AMOUNT_KEYS);
     const a = rawAmt !== undefined && rawAmt !== "" ? (Number(String(rawAmt).replace(/,/g, "")) || 0) : 0;
@@ -228,10 +236,6 @@ export function indexSalesRows(rawRows) {
       if (val) seriesStr += ` ${String(val)}`;
     }
     const { isBulk, isExchange } = classifyVoucherSeries(seriesStr);
-
-    const rawCatVal = pickFast(row, catKey, catList, CATEGORY_KEYS);
-    const catRaw = rawCatVal ? String(rawCatVal).trim().toUpperCase() : "";
-    if (catRaw) hasCategories = true;
 
     const state = getStoreState(sName);
     storeSet.add(sName);
