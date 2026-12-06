@@ -590,7 +590,7 @@ export default function DashboardView({
 
   const mpFormattedOutputText = useMemo(() => {
     let output = "";
-    output += `STATE NAME\t::\tMP\n`;
+    output += `STATE NAME\t::\tMP - Shyam\n`;
     output += `DATE\t::\t${todayStr}\n`;
     output += `MONTH TARGET\t::\t${Math.floor(mpMetrics.mpCommitment).toLocaleString("en-IN")}\n`;
     output += `MONTH COMM\t::\t${Math.floor(mpMetrics.mpCommitment).toLocaleString("en-IN")}\n`;
