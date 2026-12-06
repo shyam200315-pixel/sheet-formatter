@@ -400,6 +400,7 @@ export default function DashboardView({
     }
 
     const todayNob = todayBills;
+    const avgMtdNob = currentDay > 0 ? Math.round(mtdBills / currentDay) : 0;
     const todayUpt = todayBills > 0 ? todayQty / todayBills : 0;
     const todayAbv = todayBills > 0 ? Math.round(todaySales / todayBills) : 0;
     const todayAsp = todayQty > 0 ? Math.round(todaySales / todayQty) : 0;
@@ -428,6 +429,7 @@ export default function DashboardView({
       mtdSales,
       todaySales,
       todayNob,
+      avgMtdNob,
       todayUpt,
       todayAbv,
       todayAsp,
@@ -612,7 +614,7 @@ export default function DashboardView({
     output += `• *Avg/Store (MTD):* ₹${fmt(mpMetrics.avgPerStoreMTD)}\n\n`;
 
     output += `*KPIs (TODAY / MTD)*\n`;
-    output += `• *NOB:* ${mpMetrics.todayNob}\n`;
+    output += `• *NOB:* ${mpMetrics.todayNob}  _(Avg MTD: ${mpMetrics.avgMtdNob})_\n`;
     output += `• *UPT:* ${mpMetrics.todayUpt.toFixed(2)}  _(MTD: ${mpMetrics.mtdUpt.toFixed(2)})_\n`;
     output += `• *ABV:* ₹${fmt(mpMetrics.todayAbv)} _(MTD: ₹${fmt(mpMetrics.mtdAbv)})_\n`;
     output += `• *ASP:* ₹${fmt(mpMetrics.todayAsp)} _(MTD: ₹${fmt(mpMetrics.mtdAsp)})_\n`;
