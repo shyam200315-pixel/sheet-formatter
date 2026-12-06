@@ -1552,6 +1552,30 @@ export function resolvePeriodToken(token, months) {
     const slice = allKeys.slice(-6);
     return { label: `Last 6M (${months.find(m => m.key === slice[0])?.label} – ${months.find(m => m.key === slice[slice.length - 1])?.label})`, monthKeys: new Set(slice), orderedKeys: slice };
   }
+  if (token === "LAST_6M_YOY") {
+    const allKeySet = new Set(allKeys);
+    const slice = allKeys.slice(-6).map(k => {
+      const [y, m] = k.split("-");
+      return `${Number(y) - 1}-${m}`;
+    }).filter(k => allKeySet.has(k));
+    return {
+      label: slice.length ? `Last Year Same 6M (${months.find(m => m.key === slice[0])?.label} – ${months.find(m => m.key === slice[slice.length - 1])?.label})` : "Last Year Same 6M",
+      monthKeys: new Set(slice),
+      orderedKeys: slice
+    };
+  }
+  if (token === "LAST_3M_YOY") {
+    const allKeySet = new Set(allKeys);
+    const slice = allKeys.slice(-3).map(k => {
+      const [y, m] = k.split("-");
+      return `${Number(y) - 1}-${m}`;
+    }).filter(k => allKeySet.has(k));
+    return {
+      label: slice.length ? `Last Year Same 3M (${months.find(m => m.key === slice[0])?.label} – ${months.find(m => m.key === slice[slice.length - 1])?.label})` : "Last Year Same 3M",
+      monthKeys: new Set(slice),
+      orderedKeys: slice
+    };
+  }
   if (token === "PREV_6M") {
     const slice = allKeys.slice(-12, -6);
     return { label: slice.length ? `Prior 6M (${months.find(m => m.key === slice[0])?.label} – ${months.find(m => m.key === slice[slice.length - 1])?.label})` : "Prior 6M", monthKeys: new Set(slice), orderedKeys: slice };
@@ -1855,8 +1879,10 @@ export function computeSimpleMasterMatrix(
   const compareOptions = [];
   allMonthsNewestFirst.forEach(m => compareOptions.push({ value: m.key, label: `Month: ${m.label}`, group: "Months" }));
   compareOptions.push({ value: "LAST_3M", label: "Last 3 Months Avg", group: "Rolling" });
+  compareOptions.push({ value: "LAST_3M_YOY", label: "Same 3 Months Last Year Avg", group: "Rolling" });
   compareOptions.push({ value: "PREV_3M", label: "Prior 3 Months Avg", group: "Rolling" });
   compareOptions.push({ value: "LAST_6M", label: "Last 6 Months Avg", group: "Rolling" });
+  compareOptions.push({ value: "LAST_6M_YOY", label: "Same 6 Months Last Year Avg", group: "Rolling" });
   compareOptions.push({ value: "PREV_6M", label: "Prior 6 Months Avg", group: "Rolling" });
   compareOptions.push({ value: "LAST_12M", label: "Last 12 Months Avg", group: "Rolling" });
   [...fyYears].reverse().forEach(y => {

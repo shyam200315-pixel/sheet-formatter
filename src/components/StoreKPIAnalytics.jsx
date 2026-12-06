@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo, useRef } from "react";
 import PasswordLockScreen from "./PasswordLockScreen";
 import * as XLSX from "xlsx";
 import ExcelJS from "exceljs";
@@ -34,7 +34,8 @@ import {
   IndianRupee,
   X,
   CheckSquare,
-  Square
+  Square,
+  ChevronDown
 } from "lucide-react";
 import toast from "react-hot-toast";
 import {
@@ -103,6 +104,20 @@ export default function StoreKPIAnalytics({ onBack = null }) {
   const [customSelectedFY, setCustomSelectedFY] = useState("LATEST");
   const [customQuarters, setCustomQuarters] = useState([2, 3]);
   const [copiedWhatsApp, setCopiedWhatsApp] = useState(false);
+  const [isStorePickerOpen, setIsStorePickerOpen] = useState(false);
+  const [storePickerQuery, setStorePickerQuery] = useState("");
+  const [showCompareBox, setShowCompareBox] = useState(false);
+  const storePickerRef = useRef(null);
+
+  useEffect(() => {
+    const handleClickOutside = (e) => {
+      if (storePickerRef.current && !storePickerRef.current.contains(e.target)) {
+        setIsStorePickerOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handleClickOutside);
+    return () => document.removeEventListener("mousedown", handleClickOutside);
+  }, []);
 
   const fetchData = async (isManual = false) => {
     if (isManual) setIsRefreshing(true);
@@ -499,21 +514,21 @@ export default function StoreKPIAnalytics({ onBack = null }) {
   return (
     <div className="space-y-5 pb-10">
       {/* =================================================================== */}
-      {/* 1. CLEAN TOP HEADER BAR                                             */}
+      {/* 1. CLEAN COMPACT HEADER + 1-LINE FILTER BAR                         */}
       {/* =================================================================== */}
-      <div className="bg-white/80 dark:bg-slate-900/80 backdrop-blur-xl border border-white/80 dark:border-white/10 rounded-3xl p-4 sm:p-5 shadow-sm space-y-4">
+      <div className="bg-white/85 dark:bg-slate-900/85 backdrop-blur-xl border border-white/80 dark:border-white/10 rounded-3xl p-4 sm:p-5 shadow-sm space-y-3.5 relative z-30">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div className="flex items-center gap-3">
-            <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-blue-600 to-indigo-600 flex items-center justify-center text-white shadow-md shrink-0">
-              <BarChart3 className="w-6 h-6" />
+            <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-blue-600 to-indigo-600 flex items-center justify-center text-white shadow-md shrink-0">
+              <BarChart3 className="w-5 h-5" />
             </div>
             <div>
               <div className="flex items-center gap-2 flex-wrap">
                 <h1 className="text-lg sm:text-xl font-bold text-slate-900 dark:text-white">
-                  Store Sales & Average Explorer
+                  Store Sales & Average
                 </h1>
                 <span className="px-2 py-0.5 text-[11px] font-semibold rounded-full bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300">
-                  {indexed.months.length} Months • {indexed.stores.length} Stores
+                  {indexed.stores.length} Stores • {indexed.months.length} Months
                 </span>
                 {dataSourceMode === "local" && localFileName && (
                   <span className="px-2 py-0.5 text-[11px] font-semibold rounded-full bg-amber-100 text-amber-800 flex items-center gap-1">
@@ -524,7 +539,7 @@ export default function StoreKPIAnalytics({ onBack = null }) {
                         setLocalFileName("");
                         setDataSourceMode("cloud");
                       }}
-                      className="hover:text-rose-600"
+                      className="hover:text-rose-600 cursor-pointer"
                     >
                       <X size={12} />
                     </button>
@@ -532,65 +547,40 @@ export default function StoreKPIAnalytics({ onBack = null }) {
                 )}
               </div>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Simple Store × Month Sheet • 3M / 6M / 12M Average • Pichla Saal vs Is Saal Compare
+                Store-wise sales, monthly averages &amp; YoY comparison
               </p>
             </div>
           </div>
 
-          {/* Right Toolbar: 2 Main Views + Retail/Bulk Toggle + Export */}
+          {/* Right Toolbar: 2 Views + Actions */}
           <div className="flex flex-wrap items-center gap-2">
-            {/* Only 2 simple views */}
             <div className="flex bg-slate-100 dark:bg-slate-800 p-1 rounded-xl gap-1">
               <button
                 onClick={() => setViewTab("sheet")}
                 className={`px-3 py-1.5 text-xs font-bold rounded-lg transition-all cursor-pointer ${
                   viewTab === "sheet"
                     ? "bg-blue-600 text-white shadow-sm"
-                    : "text-slate-600 dark:text-slate-300"
+                    : "text-slate-600 dark:text-slate-300 hover:text-slate-900"
                 }`}
               >
-                📋 Monthly Sheet & Compare
+                Monthly Sheet
               </button>
               <button
                 onClick={() => setViewTab("quarterly")}
                 className={`px-3 py-1.5 text-xs font-bold rounded-lg transition-all cursor-pointer ${
                   viewTab === "quarterly"
                     ? "bg-indigo-600 text-white shadow-sm"
-                    : "text-slate-600 dark:text-slate-300"
+                    : "text-slate-600 dark:text-slate-300 hover:text-slate-900"
                 }`}
               >
-                📅 Quarter & FY Average
+                Quarter &amp; FY
               </button>
             </div>
-
-            {/* Retail vs Total vs Bulk BI- Toggle */}
-            <div className="flex bg-slate-100 dark:bg-slate-800 p-1 rounded-xl gap-1">
-              {[
-                { id: "retail", label: "🛍️ Retail (No BI-)", active: "bg-emerald-600 text-white shadow-sm" },
-                { id: "total", label: "🌐 Total", active: "bg-blue-600 text-white shadow-sm" },
-                { id: "bulk", label: "🏢 BI- Only", active: "bg-amber-600 text-white shadow-sm" }
-              ].map(b => (
-                <button
-                  key={b.id}
-                  onClick={() => setBillMode(b.id)}
-                  className={`px-2.5 py-1.5 text-xs font-bold rounded-lg transition-all cursor-pointer ${
-                    billMode === b.id ? b.active : "text-slate-600 dark:text-slate-400"
-                  }`}
-                >
-                  {b.label}
-                </button>
-              ))}
-            </div>
-
-            <label className="cursor-pointer px-2.5 py-1.5 text-xs font-semibold bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 rounded-xl flex items-center gap-1 text-slate-700 dark:text-slate-200">
-              <Upload size={13} />
-              <span className="hidden sm:inline">Excel</span>
-              <input type="file" accept=".xlsx,.xls,.csv" className="hidden" onChange={handleLocalExcelUpload} />
-            </label>
 
             <button
               onClick={handleCopyWhatsApp}
               className="px-2.5 py-1.5 text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl flex items-center gap-1 cursor-pointer"
+              title="Copy WhatsApp Summary"
             >
               {copiedWhatsApp ? <Check size={13} /> : <Copy size={13} />}
               <span className="hidden sm:inline">{copiedWhatsApp ? "Copied" : "WhatsApp"}</span>
@@ -599,16 +589,25 @@ export default function StoreKPIAnalytics({ onBack = null }) {
             <button
               onClick={handleExportExcel}
               className="px-2.5 py-1.5 text-xs font-semibold bg-blue-600 hover:bg-blue-700 text-white rounded-xl flex items-center gap-1 cursor-pointer"
+              title="Download Excel Report"
             >
               <Download size={13} />
-              <span className="hidden sm:inline">Export</span>
+              <span className="hidden sm:inline">Excel</span>
             </button>
+
+            <label
+              className="cursor-pointer p-2 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 rounded-xl text-slate-600 dark:text-slate-300"
+              title="Upload Local Excel"
+            >
+              <Upload size={14} />
+              <input type="file" accept=".xlsx,.xls,.csv" className="hidden" onChange={handleLocalExcelUpload} />
+            </label>
 
             <button
               onClick={() => fetchData(true)}
               disabled={isRefreshing}
               className="p-2 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 rounded-xl text-slate-600 dark:text-slate-300 cursor-pointer"
-              title="Refresh Data"
+              title="Refresh Cloud Data"
             >
               <RefreshCw size={14} className={isRefreshing ? "animate-spin" : ""} />
             </button>
@@ -623,87 +622,186 @@ export default function StoreKPIAnalytics({ onBack = null }) {
           </div>
         </div>
 
-        {/* =================================================================== */}
-        {/* 2. STEP 1: EASY STORE PICKER (PICK 1 STORE, 3 STORES, OR ALL!)     */}
-        {/* =================================================================== */}
-        <div className="pt-3 border-t border-slate-200/70 dark:border-slate-700/70 space-y-2.5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2 flex-wrap">
-              <span className="text-xs font-bold text-slate-700 dark:text-slate-200">
-                1. Kaunse Stores Dekhne Hain?
-              </span>
-              <span className="px-2.5 py-0.5 text-[11px] font-bold rounded-full bg-indigo-100 text-indigo-700 dark:bg-indigo-900/50 dark:text-indigo-300">
-                {isAllSelected
-                  ? `All ${indexed.stores.length} Stores Selected`
-                  : `${selectedStoresList.length} Store${selectedStoresList.length > 1 ? "s" : ""} Selected`}
-              </span>
-            </div>
+        {/* COMPACT 1-ROW FILTER BAR: STORES DROPDOWN + TIME WINDOW + BILL MODE */}
+        <div className="pt-3 border-t border-slate-200/70 dark:border-slate-700/70 flex flex-wrap items-center justify-between gap-2.5">
+          {/* Left: Store Picker Dropdown + Quick State Buttons */}
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative" ref={storePickerRef}>
+              <button
+                type="button"
+                onClick={() => setIsStorePickerOpen(!isStorePickerOpen)}
+                className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200/80 dark:bg-slate-800 dark:hover:bg-slate-700 text-xs font-bold text-slate-800 dark:text-white border border-slate-200 dark:border-slate-700 cursor-pointer transition-colors"
+              >
+                <Store size={14} className="text-blue-600" />
+                <span>
+                  {isAllSelected
+                    ? `All Stores (${indexed.stores.length})`
+                    : `${selectedStoresList.length} Store${selectedStoresList.length > 1 ? "s" : ""} Selected`}
+                </span>
+                <ChevronDown size={14} className={`text-slate-400 transition-transform ${isStorePickerOpen ? "rotate-180" : ""}`} />
+              </button>
 
-            <div className="flex flex-wrap items-center gap-1.5">
-              <button
-                onClick={() => setSelectedStoresList([])}
-                className={`px-2.5 py-1 text-[11px] font-bold rounded-lg border cursor-pointer ${
-                  isAllSelected
-                    ? "bg-blue-600 text-white border-blue-600"
-                    : "bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-300 dark:border-slate-700"
-                }`}
-              >
-                All ({indexed.stores.length})
-              </button>
-              <button
-                onClick={() => setSelectedStoresList(mhStoresList)}
-                className="px-2.5 py-1 text-[11px] font-bold rounded-lg bg-blue-50 text-blue-700 hover:bg-blue-100 dark:bg-blue-950/40 dark:text-blue-300 cursor-pointer"
-              >
-                Only MH ({mhStoresList.length})
-              </button>
-              <button
-                onClick={() => setSelectedStoresList(mpStoresList)}
-                className="px-2.5 py-1 text-[11px] font-bold rounded-lg bg-purple-50 text-purple-700 hover:bg-purple-100 dark:bg-purple-950/40 dark:text-purple-300 cursor-pointer"
-              >
-                Only MP ({mpStoresList.length})
-              </button>
-              {!isAllSelected && (
-                <button
-                  onClick={() => setSelectedStoresList([])}
-                  className="px-2.5 py-1 text-[11px] font-bold rounded-lg bg-rose-50 text-rose-600 hover:bg-rose-100 cursor-pointer"
-                >
-                  Reset All
-                </button>
+              {isStorePickerOpen && (
+                <div className="absolute left-0 mt-2 w-80 sm:w-96 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl shadow-2xl z-50 p-3 space-y-2.5">
+                  <div className="relative">
+                    <Search size={13} className="absolute left-3 top-2.5 text-slate-400" />
+                    <input
+                      type="text"
+                      value={storePickerQuery}
+                      onChange={(e) => setStorePickerQuery(e.target.value)}
+                      placeholder="Search store code or city..."
+                      className="w-full pl-8 pr-3 py-1.5 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl outline-none focus:border-blue-500"
+                    />
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-1.5 pb-2 border-b border-slate-100 dark:border-slate-800">
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => setSelectedStoresList([])}
+                        className={`px-2 py-1 text-[11px] font-bold rounded-lg cursor-pointer ${
+                          isAllSelected ? "bg-blue-600 text-white" : "bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300"
+                        }`}
+                      >
+                        All ({indexed.stores.length})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setSelectedStoresList(mhStoresList)}
+                        className="px-2 py-1 text-[11px] font-bold rounded-lg bg-blue-50 text-blue-700 hover:bg-blue-100 cursor-pointer"
+                      >
+                        MH ({mhStoresList.length})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setSelectedStoresList(mpStoresList)}
+                        className="px-2 py-1 text-[11px] font-bold rounded-lg bg-purple-50 text-purple-700 hover:bg-purple-100 cursor-pointer"
+                      >
+                        MP ({mpStoresList.length})
+                      </button>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setIsStorePickerOpen(false)}
+                      className="px-2.5 py-1 text-[11px] font-bold rounded-lg bg-slate-900 text-white dark:bg-white dark:text-slate-900 cursor-pointer"
+                    >
+                      Done
+                    </button>
+                  </div>
+
+                  <div className="max-h-60 overflow-y-auto space-y-1 pr-1">
+                    {indexed.stores
+                      .filter(st => !storePickerQuery.trim() || st.toLowerCase().includes(storePickerQuery.toLowerCase()))
+                      .map(st => {
+                        const checked = isAllSelected || effectiveSelectedSet.has(st);
+                        return (
+                          <div
+                            key={st}
+                            onClick={() => toggleStoreSelection(st)}
+                            className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer text-xs"
+                          >
+                            <div className="flex items-center gap-2 min-w-0">
+                              {checked ? <CheckSquare size={14} className="text-blue-600 shrink-0" /> : <Square size={14} className="text-slate-400 shrink-0" />}
+                              <span className={`truncate ${checked ? "font-semibold text-slate-900 dark:text-white" : "text-slate-500"}`}>
+                                {st}
+                              </span>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                selectOnlyStore(st);
+                                setIsStorePickerOpen(false);
+                              }}
+                              className="px-1.5 py-0.5 text-[10px] font-bold rounded bg-blue-50 text-blue-600 hover:bg-blue-600 hover:text-white shrink-0 cursor-pointer"
+                            >
+                              Only
+                            </button>
+                          </div>
+                        );
+                      })}
+                  </div>
+                </div>
               )}
             </div>
+
+            {!isAllSelected && (
+              <button
+                type="button"
+                onClick={() => setSelectedStoresList([])}
+                className="px-2.5 py-1.5 text-[11px] font-bold rounded-xl bg-rose-50 text-rose-600 hover:bg-rose-100 cursor-pointer flex items-center gap-1"
+              >
+                <X size={12} /> Reset Stores
+              </button>
+            )}
           </div>
 
-          {/* Clickable Store Pills (Click pill to tick/untick; double-click or click dot for Only 1 Store) */}
-          <div className="flex flex-wrap gap-1.5 max-h-32 overflow-y-auto py-0.5">
-            {indexed.stores.map(st => {
-              const checked = !isAllSelected && effectiveSelectedSet.has(st);
-              const code = st.split(" ")[0];
-              const short = st.replace(/^WM[HP]\d{3}\s*-\s*/i, "");
-              return (
+          {/* Right: Bill Mode Toggle + Time Window Select (when on Monthly Sheet) */}
+          <div className="flex flex-wrap items-center gap-2">
+            {viewTab === "sheet" && (
+              <div className="flex items-center gap-1.5 bg-slate-100 dark:bg-slate-800 px-2.5 py-1 rounded-xl">
+                <Calendar size={13} className="text-blue-600 shrink-0" />
+                <select
+                  value={rangePreset}
+                  onChange={(e) => setRangePreset(e.target.value)}
+                  className="bg-transparent text-xs font-bold text-slate-800 dark:text-white outline-none cursor-pointer py-0.5"
+                >
+                  <option value="MTD" className="dark:bg-slate-900">This Month (MTD)</option>
+                  <option value="3M" className="dark:bg-slate-900">Last 3 Months</option>
+                  <option value="6M" className="dark:bg-slate-900">Last 6 Months</option>
+                  <option value="12M" className="dark:bg-slate-900">Last 12 Months</option>
+                  <option value="CUR_FY" className="dark:bg-slate-900">This FY</option>
+                  <option value="PREV_FY" className="dark:bg-slate-900">Last FY</option>
+                  <option value="ALL" className="dark:bg-slate-900">All Months</option>
+                </select>
+              </div>
+            )}
+
+            <div className="flex bg-slate-100 dark:bg-slate-800 p-1 rounded-xl gap-0.5">
+              {[
+                { id: "retail", label: "Retail", active: "bg-emerald-600 text-white shadow-sm" },
+                { id: "total", label: "Total", active: "bg-blue-600 text-white shadow-sm" },
+                { id: "bulk", label: "BI- Only", active: "bg-amber-600 text-white shadow-sm" }
+              ].map(b => (
                 <button
-                  key={st}
-                  onClick={() => toggleStoreSelection(st)}
-                  onDoubleClick={() => selectOnlyStore(st)}
-                  title="Click to Tick/Untick in Average | Double-click for Only This Store"
-                  className={`px-2.5 py-1 rounded-xl text-[11px] font-semibold border transition-all cursor-pointer flex items-center gap-1 ${
-                    isAllSelected
-                      ? "bg-slate-50 dark:bg-slate-800/80 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:border-blue-400"
-                      : checked
-                      ? "bg-blue-600 text-white border-blue-600 shadow-sm"
-                      : "bg-white/40 dark:bg-slate-900/40 text-slate-400 border-slate-200/70 dark:border-slate-800 opacity-65 hover:opacity-100"
+                  key={b.id}
+                  onClick={() => setBillMode(b.id)}
+                  className={`px-2.5 py-1 text-xs font-bold rounded-lg transition-all cursor-pointer ${
+                    billMode === b.id ? b.active : "text-slate-600 dark:text-slate-400"
                   }`}
                 >
-                  {checked ? <CheckSquare size={12} /> : isAllSelected ? <Store size={11} className="text-blue-500" /> : <Square size={12} />}
-                  <span className="font-bold">{code}</span>
-                  <span className="hidden sm:inline opacity-85">{short}</span>
+                  {b.label}
                 </button>
-              );
-            })}
-          </div>
-          <div className="text-[10px] text-slate-400">
-            💡 Tip: Koi bhi <strong>1, 3, ya 4 stores</strong> tick karein — upar ke cards, Compare Box, aur Table ki <strong>Average row</strong> turant sirf unhi stores ka average dikha degi! (Double-click = Sirf 1 store).
+              ))}
+            </div>
           </div>
         </div>
+
+        {/* Selected store chips (only shown when filtered to specific stores) */}
+        {!isAllSelected && (
+          <div className="flex flex-wrap items-center gap-1.5 pt-1">
+            {selectedStoresList.slice(0, 6).map(st => (
+              <span
+                key={st}
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 text-[11px] font-semibold"
+              >
+                {st.split(" ")[0]}
+                <button
+                  type="button"
+                  onClick={() => toggleStoreSelection(st)}
+                  className="hover:text-rose-600 cursor-pointer"
+                >
+                  <X size={11} />
+                </button>
+              </span>
+            ))}
+            {selectedStoresList.length > 6 && (
+              <span className="text-[11px] font-semibold text-slate-500">
+                +{selectedStoresList.length - 6} more
+              </span>
+            )}
+          </div>
+        )}
       </div>
 
       {/* NO DATA FALLBACK */}
@@ -735,40 +833,6 @@ export default function StoreKPIAnalytics({ onBack = null }) {
         /* MAIN 1-SCREEN EXPLORER: AVERAGES + YoY COMPARE + STORE x MONTH GRID */
         /* =================================================================== */
         <>
-          {/* RANGE PRESETS FOR SUMMARY CARDS */}
-          <div className="flex flex-wrap items-center justify-between gap-2 bg-white/70 dark:bg-slate-900/70 backdrop-blur-md px-4 py-2.5 rounded-2xl border border-white/80 dark:border-white/10">
-            <div className="flex items-center gap-2 flex-wrap">
-              <span className="text-xs font-bold text-slate-700 dark:text-slate-200">2. Time Window:</span>
-              {[
-                { id: "MTD", label: "This Month (Till Date)" },
-                { id: "3M", label: "Last 3 Months" },
-                { id: "6M", label: "Last 6 Months" },
-                { id: "12M", label: "Last 12 Months" },
-                { id: "CUR_FY", label: "This FY" },
-                { id: "PREV_FY", label: "Last FY" },
-                { id: "ALL", label: "All Months" }
-              ].map(rp => (
-                <button
-                  key={rp.id}
-                  onClick={() => setRangePreset(rp.id)}
-                  className={`px-3 py-1 text-xs font-bold rounded-xl transition-all cursor-pointer ${
-                    rangePreset === rp.id
-                      ? "bg-blue-600 text-white shadow-sm"
-                      : "bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-blue-50"
-                  }`}
-                >
-                  {rp.label}
-                </button>
-              ))}
-            </div>
-            <div className="text-[11px] font-medium text-slate-500">
-              {billMode === "retail"
-                ? `Pure Retail (Excluded ${selectedSummary.totalBulkBillsInRange} BI- bulk bills)`
-                : billMode === "bulk"
-                ? `Only BI- Bulk Invoices`
-                : `Total Combined (Retail + BI-)`}
-            </div>
-          </div>
 
           {/* 5 CRYSTAL-CLEAR SUMMARY CARDS FOR SELECTED STORES */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
@@ -851,50 +915,96 @@ export default function StoreKPIAnalytics({ onBack = null }) {
           </div>
 
           {/* =================================================================== */}
-          {/* 3. QUICK COMPARE BOX: PICHLE SAAL VS IS SAAL / ANY 2 PERIODS        */}
+          {/* 3. COLLAPSIBLE COMPARE BAR (PICHLA SAAL VS IS SAAL)                 */}
           {/* =================================================================== */}
-          <div className="bg-white/85 dark:bg-slate-900/80 backdrop-blur-xl rounded-2xl p-4 sm:p-5 border border-indigo-200/80 dark:border-indigo-900/50 shadow-sm space-y-4">
-            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-              <div>
-                <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                  <Calendar size={17} className="text-indigo-600" />
-                  <span>Pichla Saal vs Is Saal (Compare Any Two Months / Quarters / Rolling Windows)</span>
-                </h3>
-                <p className="text-xs text-slate-500">
-                  Selected: <strong>{isAllSelected ? `All ${selectedSummary.count} Stores` : `${selectedSummary.count} Stores`}</strong> — Automatically unhi stores ka Average & Total compare karta hai
-                </p>
+          <div className="bg-white/85 dark:bg-slate-900/80 backdrop-blur-xl rounded-2xl border border-indigo-200/80 dark:border-indigo-900/50 shadow-sm overflow-hidden">
+            <div
+              onClick={() => setShowCompareBox(!showCompareBox)}
+              className="px-4 py-3 flex flex-wrap items-center justify-between gap-2 cursor-pointer hover:bg-indigo-50/40 dark:hover:bg-slate-800/40 transition-colors"
+            >
+              <div className="flex items-center gap-2 flex-wrap">
+                <Calendar size={16} className="text-indigo-600 shrink-0" />
+                <span className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white">
+                  Compare Periods (YoY / 3M vs 3M)
+                </span>
+                {compareResult && compareResult.growthPct !== null && (
+                  <span className={`px-2 py-0.5 text-[11px] font-bold rounded-full ${
+                    compareResult.growthPct >= 0 ? "bg-emerald-100 text-emerald-700" : "bg-rose-100 text-rose-700"
+                  }`}>
+                    {compareResult.a.label} vs {compareResult.b.label}: {compareResult.growthPct >= 0 ? "+" : ""}{compareResult.growthPct.toFixed(1)}%
+                  </span>
+                )}
               </div>
-
-              {/* 1-Click Quick Compare Presets */}
-              <div className="flex flex-wrap items-center gap-1.5">
+              <div className="flex items-center gap-2">
                 <button
-                  onClick={() => {
-                    if (indexed.months.length > 0) {
-                      const latest = indexed.months[indexed.months.length - 1];
-                      const [y, m] = latest.key.split("-");
-                      const ly = `${Number(y) - 1}-${m}`;
-                      setCompareA(indexed.months.some(x => x.key === ly) ? ly : indexed.months[0].key);
-                      setCompareB(latest.key);
-                    }
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setCompareA("LAST_6M_YOY");
+                    setCompareB("LAST_6M");
+                    setShowCompareBox(true);
                   }}
-                  className="px-2.5 py-1 text-[11px] font-bold rounded-lg bg-indigo-100 text-indigo-700 hover:bg-indigo-200 cursor-pointer"
+                  className="px-2.5 py-1 text-[11px] font-bold rounded-lg bg-indigo-50 text-indigo-700 hover:bg-indigo-100 dark:bg-indigo-950/50 dark:text-indigo-300 cursor-pointer"
                 >
-                  Same Month Last Year
+                  6M vs Last Year 6M
                 </button>
                 <button
-                  onClick={() => { setCompareA("PREV_3M"); setCompareB("LAST_3M"); }}
-                  className="px-2.5 py-1 text-[11px] font-bold rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-indigo-100 cursor-pointer"
+                  type="button"
+                  className="flex items-center gap-1 text-xs font-bold text-indigo-600 dark:text-indigo-400"
                 >
-                  Prior 3M vs Last 3M
-                </button>
-                <button
-                  onClick={() => { setCompareA("PREV_6M"); setCompareB("LAST_6M"); }}
-                  className="px-2.5 py-1 text-[11px] font-bold rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-indigo-100 cursor-pointer"
-                >
-                  Prior 6M vs Last 6M
+                  <span>{showCompareBox ? "Hide" : "Compare"}</span>
+                  <ChevronDown size={15} className={`transition-transform ${showCompareBox ? "rotate-180" : ""}`} />
                 </button>
               </div>
             </div>
+
+            {showCompareBox && (
+              <div className="p-4 sm:p-5 pt-2 border-t border-slate-100 dark:border-slate-800 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-xs text-slate-500">
+                    Selected: <strong>{isAllSelected ? `All ${selectedSummary.count} Stores` : `${selectedSummary.count} Stores`}</strong>
+                  </p>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      onClick={() => {
+                        if (indexed.months.length > 0) {
+                          const latest = indexed.months[indexed.months.length - 1];
+                          const [y, m] = latest.key.split("-");
+                          const ly = `${Number(y) - 1}-${m}`;
+                          setCompareA(indexed.months.some(x => x.key === ly) ? ly : indexed.months[0].key);
+                          setCompareB(latest.key);
+                        }
+                      }}
+                      className="px-2.5 py-1 text-[11px] font-bold rounded-lg bg-indigo-100 text-indigo-700 hover:bg-indigo-200 cursor-pointer"
+                    >
+                      Same Month Last Year
+                    </button>
+                    <button
+                      onClick={() => { setCompareA("LAST_6M_YOY"); setCompareB("LAST_6M"); }}
+                      className="px-2.5 py-1 text-[11px] font-bold rounded-lg bg-blue-100 text-blue-700 hover:bg-blue-200 cursor-pointer"
+                    >
+                      6M vs Same 6M Last Year
+                    </button>
+                    <button
+                      onClick={() => { setCompareA("LAST_3M_YOY"); setCompareB("LAST_3M"); }}
+                      className="px-2.5 py-1 text-[11px] font-bold rounded-lg bg-emerald-100 text-emerald-700 hover:bg-emerald-200 cursor-pointer"
+                    >
+                      3M vs Same 3M Last Year
+                    </button>
+                    <button
+                      onClick={() => { setCompareA("PREV_3M"); setCompareB("LAST_3M"); }}
+                      className="px-2.5 py-1 text-[11px] font-bold rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-indigo-100 cursor-pointer"
+                    >
+                      Prior 3M vs Last 3M
+                    </button>
+                    <button
+                      onClick={() => { setCompareA("PREV_6M"); setCompareB("LAST_6M"); }}
+                      className="px-2.5 py-1 text-[11px] font-bold rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-indigo-100 cursor-pointer"
+                    >
+                      Prior 6M vs Last 6M
+                    </button>
+                  </div>
+                </div>
 
             {/* Period A vs Period B Dropdowns */}
             <div className="grid grid-cols-1 md:grid-cols-11 gap-3 items-center">
@@ -1008,6 +1118,8 @@ export default function StoreKPIAnalytics({ onBack = null }) {
                     ))}
                   </tbody>
                 </table>
+              </div>
+            )}
               </div>
             )}
           </div>
