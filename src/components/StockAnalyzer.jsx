@@ -200,7 +200,19 @@ export default function StockAnalyzer() {
   const [selectedCategories, setSelectedCategories] = useState([]);
   const [selectedStateFilter, setSelectedStateFilter] = useState("All States");
   const [searchTerm, setSearchTerm] = useState("");
+  const [debouncedSearchTerm, setDebouncedSearchTerm] = useState("");
   const [expandedRows, setExpandedRows] = useState(new Set());
+
+  useEffect(() => {
+    if (!searchTerm) {
+      setDebouncedSearchTerm("");
+      return;
+    }
+    const timer = setTimeout(() => {
+      setDebouncedSearchTerm(searchTerm);
+    }, 200);
+    return () => clearTimeout(timer);
+  }, [searchTerm]);
   const fileInputRef = useRef(null);
 
   const fetchCloudStock = async (showToast = false) => {
@@ -410,120 +422,119 @@ export default function StockAnalyzer() {
     });
   };
 
-  // Derived filters and data
-  const { stores, categories, filteredData, metrics, chartData } = useMemo(() => {
-    if (!stockData) return { stores: [], categories: [], filteredData: [], metrics: {}, chartData: [] };
+  // Pre-process stock rows once when stockData changes (avoids repeating on every search keystroke)
+  const { validRows, categories } = useMemo(() => {
+    if (!stockData) return { validRows: [], categories: [] };
 
-    const storeSet = new Set();
     const catSet = new Set();
-    
-    const validStockData = stockData.filter(row => !isGrandTotalOrEmptyRow(row));
+    const validRows = [];
 
-    validStockData.forEach(row => {
-      const state = getStateFromBranch(row.branch);
-      if (selectedStateFilter === "All States" || state === selectedStateFilter) {
-        if (row.branch) storeSet.add(row.branch);
-      }
+    for (let i = 0; i < stockData.length; i++) {
+      const row = stockData[i];
+      if (isGrandTotalOrEmptyRow(row)) continue;
       if (row.gender) catSet.add(row.gender);
-    });
+      validRows.push({
+        ...row,
+        _state: getStateFromBranch(row.branch),
+        _itemLower: String(row.item || "").toLowerCase(),
+        _barcodeLower: String(row.barcode || "").toLowerCase(),
+        _descLower: String(row.description || "").toLowerCase(),
+      });
+    }
 
-    const storeList = Array.from(storeSet).sort();
-    const catList = Array.from(catSet).sort();
+    return {
+      validRows,
+      categories: Array.from(catSet).sort(),
+    };
+  }, [stockData]);
 
-    // Filter
-    let filtered = validStockData.filter(row => {
-      const state = getStateFromBranch(row.branch);
-      const matchState = selectedStateFilter === "All States" || state === selectedStateFilter;
-      
-      const matchStore = selectedStores.length === 0 
-        ? true 
-        : selectedStores.includes("__NONE__") 
-        ? false 
-        : selectedStores.includes(row.branch);
+  // Store list depends only on validRows and selectedStateFilter
+  const stores = useMemo(() => {
+    const storeSet = new Set();
+    for (let i = 0; i < validRows.length; i++) {
+      const row = validRows[i];
+      if ((selectedStateFilter === "All States" || row._state === selectedStateFilter) && row.branch) {
+        storeSet.add(row.branch);
+      }
+    }
+    return Array.from(storeSet).sort();
+  }, [validRows, selectedStateFilter]);
 
-      const matchCat = selectedCategories.length === 0 
-        ? true 
-        : selectedCategories.includes("__NONE__") 
-        ? false 
-        : selectedCategories.includes(row.gender);
+  // Derived filters and data
+  const { filteredData, metrics, chartData } = useMemo(() => {
+    if (!validRows.length) return { filteredData: [], metrics: { qty: 0, val: 0, unique: 0 }, chartData: [] };
 
-      const searchTerms = searchTerm.split(',').map(t => t.trim().toLowerCase()).filter(t => t !== "");
-      const matchSearch = searchTerms.length === 0 || searchTerms.some(term => 
-        row.item.toLowerCase().includes(term) || 
-        row.barcode.toLowerCase().includes(term) ||
-        row.description.toLowerCase().includes(term)
-      );
-      
-      return matchState && matchStore && matchCat && matchSearch;
-    });
+    const trimmedSearch = debouncedSearchTerm.trim();
+    const searchTerms = trimmedSearch
+      ? trimmedSearch.split(',').map(t => t.trim().toLowerCase()).filter(t => t !== "")
+      : [];
 
-    // Metrics
+    const hasStoreFilter = selectedStores.length > 0;
+    const isNoneStore = hasStoreFilter && selectedStores.includes("__NONE__");
+    const storeFilterSet = hasStoreFilter && !isNoneStore ? new Set(selectedStores) : null;
+
+    const hasCatFilter = selectedCategories.length > 0;
+    const isNoneCat = hasCatFilter && selectedCategories.includes("__NONE__");
+    const catFilterSet = hasCatFilter && !isNoneCat ? new Set(selectedCategories) : null;
+
+    // Determine chart grouping mode once
+    const chartMode =
+      trimmedSearch !== "" && !hasStoreFilter
+        ? "store"
+        : selectedStores.length === 1 && selectedCategories.length === 1 && !isNoneStore && !isNoneCat
+        ? "item"
+        : hasCatFilter
+        ? "store"
+        : "category";
+
     let totalQty = 0;
     let totalVal = 0;
     const uniqueItems = new Set();
-    
-    filtered.forEach(row => {
+    const chartGrouped = Object.create(null);
+    const groupedDataMap = new Map();
+
+    for (let i = 0; i < validRows.length; i++) {
+      const row = validRows[i];
+
+      if (selectedStateFilter !== "All States" && row._state !== selectedStateFilter) continue;
+      if (isNoneStore || (storeFilterSet && !storeFilterSet.has(row.branch))) continue;
+      if (isNoneCat || (catFilterSet && !catFilterSet.has(row.gender))) continue;
+
+      if (searchTerms.length > 0) {
+        let matched = false;
+        for (let j = 0; j < searchTerms.length; j++) {
+          const term = searchTerms[j];
+          if (
+            row._itemLower.includes(term) ||
+            row._barcodeLower.includes(term) ||
+            row._descLower.includes(term)
+          ) {
+            matched = true;
+            break;
+          }
+        }
+        if (!matched) continue;
+      }
+
+      // Metrics
       totalQty += row.stock;
       totalVal += row.value;
       uniqueItems.add(row.item);
-    });
 
-    const metricsData = {
-      qty: totalQty,
-      val: totalVal,
-      unique: uniqueItems.size
-    };
+      // Chart aggregation
+      const chartKey =
+        chartMode === "store"
+          ? row.branch
+          : chartMode === "item"
+          ? row.item
+          : row.gender;
+      chartGrouped[chartKey] = (chartGrouped[chartKey] || 0) + row.stock;
 
-    // Chart Data Formulation
-    let chartResult = [];
-    if (searchTerm !== "" && selectedStores.length === 0) {
-      // Group by Store when searching
-      const grouped = {};
-      filtered.forEach(r => {
-        grouped[r.branch] = (grouped[r.branch] || 0) + r.stock;
-      });
-      chartResult = Object.entries(grouped)
-        .map(([name, val]) => ({ name: name.split('-')[0].trim(), value: val, fullName: name }))
-        .sort((a, b) => b.value - a.value)
-        .slice(0, 15);
-    } else if (selectedStores.length === 1 && selectedCategories.length === 1 && selectedStores[0] !== "__NONE__" && selectedCategories[0] !== "__NONE__") {
-      // Group by Item Name
-      const grouped = {};
-      filtered.forEach(r => {
-        grouped[r.item] = (grouped[r.item] || 0) + r.stock;
-      });
-      chartResult = Object.entries(grouped)
-        .map(([name, val]) => ({ name, value: val }))
-        .sort((a, b) => b.value - a.value)
-        .slice(0, 10);
-    } else if (selectedCategories.length > 0) {
-      // Group by Store
-      const grouped = {};
-      filtered.forEach(r => {
-        grouped[r.branch] = (grouped[r.branch] || 0) + r.stock;
-      });
-      chartResult = Object.entries(grouped)
-        .map(([name, val]) => ({ name: name.split('-')[0].trim(), value: val, fullName: name }))
-        .sort((a, b) => b.value - a.value)
-        .slice(0, 15);
-    } else {
-      // Group by Category
-      const grouped = {};
-      filtered.forEach(r => {
-        grouped[r.gender] = (grouped[r.gender] || 0) + r.stock;
-      });
-      chartResult = Object.entries(grouped)
-        .map(([name, val]) => ({ name, value: val }))
-        .sort((a, b) => b.value - a.value)
-        .slice(0, 15);
-    }
-
-    // Group filtered data by Item
-    const groupedDataMap = new Map();
-    filtered.forEach(row => {
+      // Group by Item -> Branch -> Godown
       const itemKey = `${row.barcode}-${row.item}`;
-      if (!groupedDataMap.has(itemKey)) {
-        groupedDataMap.set(itemKey, {
+      let group = groupedDataMap.get(itemKey);
+      if (!group) {
+        group = {
           id: itemKey,
           barcode: row.barcode,
           item: row.item,
@@ -533,38 +544,58 @@ export default function StockAnalyzer() {
           totalStock: 0,
           totalValue: 0,
           branches: new Map()
-        });
+        };
+        groupedDataMap.set(itemKey, group);
       }
-      const group = groupedDataMap.get(itemKey);
       group.totalStock += row.stock;
       group.totalValue += row.value;
-      
+
       const branchKey = row.branch;
-      if (!group.branches.has(branchKey)) {
-        group.branches.set(branchKey, {
+      let branchGroup = group.branches.get(branchKey);
+      if (!branchGroup) {
+        branchGroup = {
           id: `${itemKey}-${branchKey}`,
           branch: row.branch,
           totalStock: 0,
           totalValue: 0,
           godowns: new Map()
-        });
+        };
+        group.branches.set(branchKey, branchGroup);
       }
-      const branchGroup = group.branches.get(branchKey);
       branchGroup.totalStock += row.stock;
       branchGroup.totalValue += row.value;
 
       const godownKey = row.godown;
-      if (!branchGroup.godowns.has(godownKey)) {
-        branchGroup.godowns.set(godownKey, {
+      let godownGroup = branchGroup.godowns.get(godownKey);
+      if (!godownGroup) {
+        godownGroup = {
           godown: row.godown,
           stock: 0,
           value: 0
-        });
+        };
+        branchGroup.godowns.set(godownKey, godownGroup);
       }
-      const godownGroup = branchGroup.godowns.get(godownKey);
       godownGroup.stock += row.stock;
       godownGroup.value += row.value;
-    });
+    }
+
+    let chartResult;
+    if (chartMode === "store") {
+      chartResult = Object.entries(chartGrouped)
+        .map(([name, val]) => ({ name: name.split('-')[0].trim(), value: val, fullName: name }))
+        .sort((a, b) => b.value - a.value)
+        .slice(0, 15);
+    } else if (chartMode === "item") {
+      chartResult = Object.entries(chartGrouped)
+        .map(([name, val]) => ({ name, value: val }))
+        .sort((a, b) => b.value - a.value)
+        .slice(0, 10);
+    } else {
+      chartResult = Object.entries(chartGrouped)
+        .map(([name, val]) => ({ name, value: val }))
+        .sort((a, b) => b.value - a.value)
+        .slice(0, 15);
+    }
 
     const groupedFilteredData = Array.from(groupedDataMap.values()).map(group => ({
       ...group,
@@ -576,13 +607,15 @@ export default function StockAnalyzer() {
     groupedFilteredData.sort((a, b) => b.totalStock - a.totalStock);
 
     return {
-      stores: storeList,
-      categories: catList,
       filteredData: groupedFilteredData,
-      metrics: metricsData,
+      metrics: {
+        qty: totalQty,
+        val: totalVal,
+        unique: uniqueItems.size
+      },
       chartData: chartResult
     };
-  }, [stockData, selectedStores, selectedCategories, selectedStateFilter, searchTerm]);
+  }, [validRows, selectedStores, selectedCategories, selectedStateFilter, debouncedSearchTerm]);
 
   // Password Lock Screen (Password: 'shyam' + Optional Fingerprint)
   if (!isAuthenticated) {
@@ -1070,7 +1103,7 @@ export default function StockAnalyzer() {
             </div>
             
             {/* Legend for Pie Chart */}
-            {searchTerm === "" && selectedStores.length === 0 && selectedCategories.length === 0 && chartData.length > 0 && (
+            {debouncedSearchTerm === "" && selectedStores.length === 0 && selectedCategories.length === 0 && chartData.length > 0 && (
               <div className="mt-4 flex flex-wrap gap-2 justify-center">
                 {chartData.slice(0, 8).map((entry, index) => (
                   <div key={entry.name} className="flex items-center gap-1.5 text-xs text-[#5f6368] dark:text-gray-300">
