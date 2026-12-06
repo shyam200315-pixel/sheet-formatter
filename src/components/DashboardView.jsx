@@ -589,34 +589,44 @@ export default function DashboardView({
   }, [todayStr, monthlyTarget, monthlyCommitment, totalDays, today, computedMetrics, allStores, scrapValue]);
 
   const mpFormattedOutputText = useMemo(() => {
+    const fmt = (val) => Math.floor(Number(val) || 0).toLocaleString("en-IN");
+    const mtdTargetVal = Math.floor((mpMetrics.mpCommitment / totalDays) * today.getDate());
+    const below5kNonZero = mpMetrics.below5k.filter((s) => Number(s.sales) >= 1);
+
     let output = "";
-    output += `STATE NAME\t::\tMP - Shyam\n`;
-    output += `DATE\t::\t${todayStr}\n`;
-    output += `MONTH TARGET\t::\t${Math.floor(mpMetrics.mpCommitment).toLocaleString("en-IN")}\n`;
-    output += `MONTH COMM\t::\t${Math.floor(mpMetrics.mpCommitment).toLocaleString("en-IN")}\n`;
-    output += `MTD TARGET\t::\t${Math.floor((mpMetrics.mpCommitment / totalDays) * today.getDate()).toLocaleString("en-IN")}\n`;
-    output += `MTD SALES\t::\t${Math.floor(mpMetrics.mtdSales)}\n`;
-    output += `TODAY SALES\t::\t${Math.floor(mpMetrics.todaySales)}\n`;
-    output += `CURRENT DRR\t::\t${Math.floor(mpMetrics.currentDRR)}\n`;
-    output += `REQUIRED DRR\t::\t${Math.floor(mpMetrics.requiredDRR).toLocaleString("en-IN")}\n`;
-    output += `AVG PER STORE TODAY\t::\t${Math.floor(mpMetrics.avgPerStoreToday).toLocaleString("en-IN")}\n`;
-    output += `AVG PER STORE MTD \t::\t${Math.floor(mpMetrics.avgPerStoreMTD).toLocaleString("en-IN")}\n`;
-    output += `TODAY'S KPI (MP)\t::\t\n`;
-    output += `NOB\t::\t${mpMetrics.todayNob}\n`;
-    output += `UPT\t::\t${mpMetrics.todayUpt.toFixed(2)}\n`;
-    output += `ABV\t::\t${Math.floor(mpMetrics.todayAbv)}\n`;
-    output += `ASP\t::\t${Math.floor(mpMetrics.todayAsp)}\n`;
-    output += `MTD KPI (MP)\t::\t\n`;
-    output += `MTD UPT\t::\t${mpMetrics.mtdUpt.toFixed(2)}\n`;
-    output += `MTD ABV\t::\t${Math.floor(mpMetrics.mtdAbv)}\n`;
-    output += `MTD ASP\t::\t${Math.floor(mpMetrics.mtdAsp)}\n`;
-    output += `TOTAL STORE COUNT \t::\t${mpMetrics.storeCount}\n`;
+    output += `*DAILY SALES REPORT | MP - SHYAM*\n`;
+    output += `*Date:* *_${todayStr}_* | *Stores:* ${mpMetrics.storeCount}\n`;
+    output += `━━━━━━━━━━━━━━━━━━━━\n\n`;
+
+    output += `*TARGET & SALES*\n`;
+    output += `• *Month Target:* ₹${fmt(mpMetrics.mpCommitment)}\n`;
+    output += `• *Month Comm:* ₹${fmt(mpMetrics.mpCommitment)}\n`;
+    output += `• *MTD Target:* ₹${fmt(mtdTargetVal)}\n`;
+    output += `• *MTD Sales:* ₹${fmt(mpMetrics.mtdSales)}\n`;
+    output += `• *Today Sales:* ₹${fmt(mpMetrics.todaySales)}\n\n`;
+
+    output += `*RUN RATE & AVERAGES*\n`;
+    output += `• *Current DRR:* ₹${fmt(mpMetrics.currentDRR)}\n`;
+    output += `• *Required DRR:* ₹${fmt(mpMetrics.requiredDRR)}\n`;
+    output += `• *Avg/Store (Today):* ₹${fmt(mpMetrics.avgPerStoreToday)}\n`;
+    output += `• *Avg/Store (MTD):* ₹${fmt(mpMetrics.avgPerStoreMTD)}\n\n`;
+
+    output += `*KPIs (TODAY / MTD)*\n`;
+    output += `• *NOB:* ${mpMetrics.todayNob}\n`;
+    output += `• *UPT:* ${mpMetrics.todayUpt.toFixed(2)}  _(MTD: ${mpMetrics.mtdUpt.toFixed(2)})_\n`;
+    output += `• *ABV:* ₹${fmt(mpMetrics.todayAbv)} _(MTD: ₹${fmt(mpMetrics.mtdAbv)})_\n`;
+    output += `• *ASP:* ₹${fmt(mpMetrics.todayAsp)} _(MTD: ₹${fmt(mpMetrics.mtdAsp)})_\n`;
     if (mpScrapValue !== null) {
-      output += `SCRAP ITEMS\t::\t${Math.floor(mpScrapValue)}\n`;
+      output += `• *Scrap Items:* ${fmt(mpScrapValue)}\n`;
     }
-    output += `STORE BELOW 5K.\t::\t\n`;
-    for (const store of mpMetrics.below5k) {
-      output += `${store.name}\t\t${store.sales}\n`;
+
+    output += `\n*STORES BELOW 5K*\n`;
+    if (below5kNonZero.length === 0) {
+      output += `• None\n`;
+    } else {
+      for (const store of below5kNonZero) {
+        output += `• *${store.name}:* ₹${fmt(store.sales)}\n`;
+      }
     }
     return output;
   }, [todayStr, mpMetrics, totalDays, today, mpScrapValue]);
