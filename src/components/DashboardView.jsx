@@ -370,10 +370,13 @@ export default function DashboardView({
     
     let mtdSales = 0;
     let todaySales = 0;
+    let todayBills = 0;
+    let todayQty = 0;
     
     for (const row of jsonData) {
       const billDate = parseBillDate(row["BILL DATE"]);
       const saleAmount = Number(row["NET SALE AMOUNT"]);
+      const qty = Number(row["NET QTY"]) || 0;
       const storeName = normalizeStoreName(row["BRANCH NAME"]);
 
       if (billDate && !isNaN(saleAmount) && storeName && storeName.toUpperCase().includes("WMP")) {
@@ -385,10 +388,16 @@ export default function DashboardView({
           mtdSales += saleAmount;
           if (row["BILL DATE"] === todayStr) {
             todaySales += saleAmount;
+            todayBills += 1;
+            todayQty += qty;
           }
         }
       }
     }
+
+    const todayNob = todayBills;
+    const todayUpt = todayBills > 0 ? todayQty / todayBills : 0;
+    const todayAbv = todayBills > 0 ? Math.round(todaySales / todayBills) : 0;
 
     const currentDRR = Math.floor(mtdSales / currentDay);
     const requiredDRR = remainingDays > 0
@@ -410,6 +419,9 @@ export default function DashboardView({
     return {
       mtdSales,
       todaySales,
+      todayNob,
+      todayUpt,
+      todayAbv,
       currentDRR,
       requiredDRR,
       avgPerStoreToday,
@@ -577,6 +589,10 @@ export default function DashboardView({
     output += `REQUIRED DRR\t::\t${Math.floor(mpMetrics.requiredDRR).toLocaleString("en-IN")}\n`;
     output += `AVG PER STORE TODAY\t::\t${Math.floor(mpMetrics.avgPerStoreToday).toLocaleString("en-IN")}\n`;
     output += `AVG PER STORE MTD \t::\t${Math.floor(mpMetrics.avgPerStoreMTD).toLocaleString("en-IN")}\n`;
+    output += `TODAY'S KPI (MP)\t::\t\n`;
+    output += `NOB\t::\t${mpMetrics.todayNob}\n`;
+    output += `UPT\t::\t${mpMetrics.todayUpt.toFixed(2)}\n`;
+    output += `ABV\t::\t${Math.floor(mpMetrics.todayAbv)}\n`;
     output += `TOTAL STORE COUNT \t::\t${mpMetrics.storeCount}\n`;
     if (mpScrapValue !== null) {
       output += `SCRAP ITEMS\t::\t${Math.floor(mpScrapValue)}\n`;
