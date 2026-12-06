@@ -7,6 +7,7 @@ import OrderProcessing from "./components/OrderProcessing";
 import RequirementGenerator from "./components/RequirementGenerator";
 import MRPChecker from "./components/MRPChecker";
 import SecretBillGenerator from "./components/SecretBillGenerator";
+import QuotationGenerator from "./components/QuotationGenerator";
 import StockAnalyzer from "./components/StockAnalyzer";
 import InwardTracker from "./components/InwardTracker";
 import BestSellers from "./components/BestSellers";
@@ -182,6 +183,15 @@ const TOOLS = [
     hoverBorder: "hover:border-amber-400"
   },
   {
+    id: "quotation",
+    title: "Proforma Invoice",
+    description: "Quickly generate professional PDF & Word proforma invoices for customers.",
+    icon: <FileText className="w-8 h-8 text-rose-600" />,
+    color: "bg-rose-100",
+    borderColor: "border-rose-200",
+    hoverBorder: "hover:border-rose-400"
+  },
+  {
     id: "secret",
     title: "SECRET",
     description: "",
@@ -277,6 +287,7 @@ export default function App() {
       'stock': 'Stock & Scrap Analyzer',
       'inward-tracker': 'Inward Tracker',
       'mrp': 'MRP & Scheme Checker',
+      'quotation': 'Proforma Invoice',
       'secret': 'SECRET'
     };
 
@@ -294,7 +305,7 @@ export default function App() {
         const dockIds = [
           'home', 'store-kpi', 'store-cash', 'institutional', 'validator', 
           'dead-stock', 'storage-manager', 'best-sellers', 'orders', 'generator', 
-          'stock', 'inward-tracker', 'mrp', 'secret'
+          'stock', 'inward-tracker', 'mrp', 'quotation', 'secret'
         ];
 
         setActiveTab(currentTab => {
@@ -871,6 +882,13 @@ export default function App() {
           {visitedTabs.has("mrp") && (
             <div className={activeTab === "mrp" ? "w-full block" : "hidden"}>
               <MRPChecker />
+            </div>
+          )}
+
+          {/* Proforma Invoice Generator */}
+          {visitedTabs.has("quotation") && (
+            <div className={activeTab === "quotation" ? "w-full block" : "hidden"}>
+              <QuotationGenerator />
             </div>
           )}
 
