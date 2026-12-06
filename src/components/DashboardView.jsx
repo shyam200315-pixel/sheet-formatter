@@ -368,17 +368,31 @@ export default function DashboardView({
     const mpStores = Array.from(allStores).filter(name => name.toUpperCase().includes("WMP"));
     const mpCommitment = mpStores.reduce((acc, name) => acc + (getStoreTarget(name, storeTargetsMap) || 0), 0) || 2940000;
     
+    const hasBillCountCol = jsonData.some(
+      (r) => r["BILL COUNT"] !== undefined && r["BILL COUNT"] !== ""
+    );
+
     let mtdSales = 0;
-    let mtdBills = 0;
+    let mtdBillCountSum = 0;
+    const mtdVoucherSet = new Set();
+    let mtdRowFallbackBills = 0;
     let mtdQty = 0;
+
     let todaySales = 0;
-    let todayBills = 0;
+    let todayBillCountSum = 0;
+    const todayVoucherSet = new Set();
+    let todayRowFallbackBills = 0;
     let todayQty = 0;
     
     for (const row of jsonData) {
       const billDate = parseBillDate(row["BILL DATE"]);
       const saleAmount = Number(row["NET SALE AMOUNT"]);
       const qty = Number(row["NET QTY"]) || 0;
+      const category = String(row["CATEGORY"] || "").trim().toUpperCase();
+      const itemDesc = String(row["ITEM DESCRIPTION"] || "").toUpperCase();
+      const isExchangeReturnRow = category === "EXCHANGE" || itemDesc.includes("-EXCHANGE RETURN");
+      const voucherNo = String(row["NEW VOUCHER NO."] || "").trim();
+      const billCountVal = Number(row["BILL COUNT"]) || 0;
       const storeName = normalizeStoreName(row["BRANCH NAME"]);
 
       if (billDate && !isNaN(saleAmount) && storeName && storeName.toUpperCase().includes("WMP")) {
@@ -388,16 +402,40 @@ export default function DashboardView({
           billDate <= today
         ) {
           mtdSales += saleAmount;
-          mtdBills += 1;
-          mtdQty += qty;
+          if (hasBillCountCol) {
+            mtdBillCountSum += billCountVal;
+          } else if (voucherNo) {
+            mtdVoucherSet.add(voucherNo);
+          } else {
+            mtdRowFallbackBills += 1;
+          }
+          if (!isExchangeReturnRow) {
+            mtdQty += qty;
+          }
+
           if (row["BILL DATE"] === todayStr) {
             todaySales += saleAmount;
-            todayBills += 1;
-            todayQty += qty;
+            if (hasBillCountCol) {
+              todayBillCountSum += billCountVal;
+            } else if (voucherNo) {
+              todayVoucherSet.add(voucherNo);
+            } else {
+              todayRowFallbackBills += 1;
+            }
+            if (!isExchangeReturnRow) {
+              todayQty += qty;
+            }
           }
         }
       }
     }
+
+    const mtdBills = hasBillCountCol
+      ? mtdBillCountSum
+      : (mtdVoucherSet.size > 0 ? mtdVoucherSet.size : mtdRowFallbackBills);
+    const todayBills = hasBillCountCol
+      ? todayBillCountSum
+      : (todayVoucherSet.size > 0 ? todayVoucherSet.size : todayRowFallbackBills);
 
     const todayNob = todayBills;
     const avgMtdNob = currentDay > 0 ? Math.round(mtdBills / currentDay) : 0;
