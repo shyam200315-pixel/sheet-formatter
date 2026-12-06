@@ -107,6 +107,8 @@ export default function StoreKPIAnalytics({ onBack = null }) {
   const [isStorePickerOpen, setIsStorePickerOpen] = useState(false);
   const [storePickerQuery, setStorePickerQuery] = useState("");
   const [showCompareBox, setShowCompareBox] = useState(false);
+  const [showTopStoresModal, setShowTopStoresModal] = useState(false);
+  const [topLimitCount, setTopLimitCount] = useState(5);
   const storePickerRef = useRef(null);
 
   useEffect(() => {
@@ -273,6 +275,16 @@ export default function StoreKPIAnalytics({ onBack = null }) {
   const selectOnlyStore = (storeName) => {
     setSelectedStoresList([storeName]);
   };
+
+  // Top 5 / Top 10 Leaderboards across all stores (by Avg Sale, ABV, UPT)
+  const topStoreRankings = useMemo(() => {
+    const active = (matrix.storeRows || []).filter(r => r.salesRange > 0 || r.billsRange > 0);
+    return {
+      byAvgSale: [...active].sort((a, b) => b.avgRange - a.avgRange).slice(0, topLimitCount),
+      byAbv: [...active].sort((a, b) => b.abvRange - a.abvRange).slice(0, topLimitCount),
+      byUpt: [...active].sort((a, b) => b.uptRange - a.uptRange).slice(0, topLimitCount),
+    };
+  }, [matrix.storeRows, topLimitCount]);
 
   // Filtered & Sorted Table Rows
   const visibleStoreRows = useMemo(() => {
@@ -576,6 +588,15 @@ export default function StoreKPIAnalytics({ onBack = null }) {
                 Quarter &amp; FY
               </button>
             </div>
+
+            <button
+              onClick={() => setShowTopStoresModal(true)}
+              className="px-2.5 py-1.5 text-xs font-semibold bg-amber-500 hover:bg-amber-600 text-white rounded-xl flex items-center gap-1 cursor-pointer shadow-sm"
+              title="View Top 5 / Top 10 Stores by Avg Sale, ABV & UPT"
+            >
+              <Award size={14} />
+              <span>Top Stores</span>
+            </button>
 
             <button
               onClick={handleCopyWhatsApp}
@@ -1342,6 +1363,188 @@ export default function StoreKPIAnalytics({ onBack = null }) {
             </div>
           </div>
         </>
+      )}
+
+      {/* =================================================================== */}
+      {/* TOP 5 / TOP 10 STORES LEADERBOARD POPUP MODAL                       */}
+      {/* =================================================================== */}
+      {showTopStoresModal && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 backdrop-blur-sm p-3 sm:p-6"
+          onClick={() => setShowTopStoresModal(false)}
+        >
+          <div
+            className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-3xl shadow-2xl w-full max-w-6xl max-h-[90vh] flex flex-col overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Modal Header */}
+            <div className="p-4 sm:p-5 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3 bg-gradient-to-r from-slate-50 to-blue-50/40 dark:from-slate-900 dark:to-slate-800/60">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-2xl bg-amber-500 text-white flex items-center justify-center shadow-sm shrink-0">
+                  <Award size={20} />
+                </div>
+                <div>
+                  <h2 className="text-base sm:text-lg font-bold text-slate-900 dark:text-white">
+                    Top {topLimitCount} Stores Leaderboard
+                  </h2>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    Window: <strong>{matrix.rangeLabel}</strong> • Mode: <strong>{billMode === "retail" ? "Retail (No BI-)" : billMode === "bulk" ? "BI- Only" : "Total"}</strong> • Click any store to open
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <div className="flex bg-slate-200/80 dark:bg-slate-800 p-1 rounded-xl gap-1">
+                  {[5, 10].map(n => (
+                    <button
+                      key={n}
+                      type="button"
+                      onClick={() => setTopLimitCount(n)}
+                      className={`px-3 py-1 text-xs font-bold rounded-lg cursor-pointer transition-all ${
+                        topLimitCount === n
+                          ? "bg-slate-900 text-white dark:bg-white dark:text-slate-900 shadow-sm"
+                          : "text-slate-600 dark:text-slate-300 hover:text-slate-900"
+                      }`}
+                    >
+                      Top {n}
+                    </button>
+                  ))}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setShowTopStoresModal(false)}
+                  className="p-2 rounded-xl bg-slate-100 hover:bg-rose-50 text-slate-500 hover:text-rose-600 dark:bg-slate-800 cursor-pointer"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+            </div>
+
+            {/* 3 Leaderboard Columns */}
+            <div className="p-4 sm:p-5 overflow-y-auto grid grid-cols-1 lg:grid-cols-3 gap-4">
+              {/* Column 1: Average Monthly Sale */}
+              <div className="bg-blue-50/50 dark:bg-blue-950/20 border border-blue-200/80 dark:border-blue-900/50 rounded-2xl p-3.5 space-y-2.5">
+                <div className="flex items-center justify-between pb-2 border-b border-blue-200/60 dark:border-blue-800/50">
+                  <div className="flex items-center gap-2">
+                    <IndianRupee size={16} className="text-blue-600" />
+                    <h3 className="text-sm font-bold text-slate-900 dark:text-white">Top {topLimitCount} — Avg Sale / Mo</h3>
+                  </div>
+                  <span className="text-[10px] font-bold uppercase text-blue-600">Monthly Avg</span>
+                </div>
+                <div className="space-y-2">
+                  {topStoreRankings.byAvgSale.map((r, idx) => (
+                    <button
+                      key={r.store}
+                      type="button"
+                      onClick={() => {
+                        selectOnlyStore(r.store);
+                        setShowTopStoresModal(false);
+                      }}
+                      className="w-full text-left flex items-center justify-between gap-2 p-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 hover:border-blue-400 shadow-xs transition-all cursor-pointer"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <span className={`w-6 h-6 rounded-lg flex items-center justify-center text-xs font-extrabold shrink-0 ${
+                          idx === 0 ? "bg-amber-400 text-amber-950" : idx === 1 ? "bg-slate-300 text-slate-800" : idx === 2 ? "bg-orange-300 text-orange-950" : "bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300"
+                        }`}>
+                          {idx + 1}
+                        </span>
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold text-slate-900 dark:text-white truncate">{r.code} • {r.shortName}</div>
+                          <div className="text-[10px] text-slate-500">Total: {formatLakhs(r.salesRange)}</div>
+                        </div>
+                      </div>
+                      <div className="text-right shrink-0">
+                        <div className="text-sm font-extrabold text-blue-600 dark:text-blue-400">{formatLakhs(r.avgRange)}</div>
+                        <div className="text-[10px] text-slate-400">/ month</div>
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Column 2: ABV */}
+              <div className="bg-violet-50/50 dark:bg-violet-950/20 border border-violet-200/80 dark:border-violet-900/50 rounded-2xl p-3.5 space-y-2.5">
+                <div className="flex items-center justify-between pb-2 border-b border-violet-200/60 dark:border-violet-800/50">
+                  <div className="flex items-center gap-2">
+                    <Receipt size={16} className="text-violet-600" />
+                    <h3 className="text-sm font-bold text-slate-900 dark:text-white">Top {topLimitCount} — ABV</h3>
+                  </div>
+                  <span className="text-[10px] font-bold uppercase text-violet-600">Avg Bill Value</span>
+                </div>
+                <div className="space-y-2">
+                  {topStoreRankings.byAbv.map((r, idx) => (
+                    <button
+                      key={r.store}
+                      type="button"
+                      onClick={() => {
+                        selectOnlyStore(r.store);
+                        setShowTopStoresModal(false);
+                      }}
+                      className="w-full text-left flex items-center justify-between gap-2 p-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 hover:border-violet-400 shadow-xs transition-all cursor-pointer"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <span className={`w-6 h-6 rounded-lg flex items-center justify-center text-xs font-extrabold shrink-0 ${
+                          idx === 0 ? "bg-amber-400 text-amber-950" : idx === 1 ? "bg-slate-300 text-slate-800" : idx === 2 ? "bg-orange-300 text-orange-950" : "bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300"
+                        }`}>
+                          {idx + 1}
+                        </span>
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold text-slate-900 dark:text-white truncate">{r.code} • {r.shortName}</div>
+                          <div className="text-[10px] text-slate-500">Bills: {r.billsRange.toLocaleString()}</div>
+                        </div>
+                      </div>
+                      <div className="text-right shrink-0">
+                        <div className="text-sm font-extrabold text-violet-600 dark:text-violet-400">{formatCurrency(r.abvRange)}</div>
+                        <div className="text-[10px] text-slate-400">per bill</div>
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Column 3: UPT */}
+              <div className="bg-emerald-50/50 dark:bg-emerald-950/20 border border-emerald-200/80 dark:border-emerald-900/50 rounded-2xl p-3.5 space-y-2.5">
+                <div className="flex items-center justify-between pb-2 border-b border-emerald-200/60 dark:border-emerald-800/50">
+                  <div className="flex items-center gap-2">
+                    <ShoppingBag size={16} className="text-emerald-600" />
+                    <h3 className="text-sm font-bold text-slate-900 dark:text-white">Top {topLimitCount} — UPT</h3>
+                  </div>
+                  <span className="text-[10px] font-bold uppercase text-emerald-600">Units / Bill</span>
+                </div>
+                <div className="space-y-2">
+                  {topStoreRankings.byUpt.map((r, idx) => (
+                    <button
+                      key={r.store}
+                      type="button"
+                      onClick={() => {
+                        selectOnlyStore(r.store);
+                        setShowTopStoresModal(false);
+                      }}
+                      className="w-full text-left flex items-center justify-between gap-2 p-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 hover:border-emerald-400 shadow-xs transition-all cursor-pointer"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <span className={`w-6 h-6 rounded-lg flex items-center justify-center text-xs font-extrabold shrink-0 ${
+                          idx === 0 ? "bg-amber-400 text-amber-950" : idx === 1 ? "bg-slate-300 text-slate-800" : idx === 2 ? "bg-orange-300 text-orange-950" : "bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300"
+                        }`}>
+                          {idx + 1}
+                        </span>
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold text-slate-900 dark:text-white truncate">{r.code} • {r.shortName}</div>
+                          <div className="text-[10px] text-slate-500">Avg Sale: {formatLakhs(r.avgRange)}</div>
+                        </div>
+                      </div>
+                      <div className="text-right shrink-0">
+                        <div className="text-sm font-extrabold text-emerald-600 dark:text-emerald-400">{r.uptRange.toFixed(2)}</div>
+                        <div className="text-[10px] text-slate-400">units/bill</div>
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );
