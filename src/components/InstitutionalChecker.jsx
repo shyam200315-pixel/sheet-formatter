@@ -49,6 +49,7 @@ export default function InstitutionalChecker({ onBack }) {
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedItem, setSelectedItem] = useState(null);
   const [quantity, setQuantity] = useState(1);
+  const [marginPct, setMarginPct] = useState(30);
   const [copiedField, setCopiedField] = useState(null);
 
   // Bulk Excel Order Modal State
@@ -136,26 +137,43 @@ export default function InstitutionalChecker({ onBack }) {
     ).slice(0, 30);
   }, [searchTerm, offersData]);
 
-  // Determine active slab and price for chosen quantity
+  // Calculate margin-adjusted landing price from 30% base slab while preserving net realization
+  const getMarginAdjustedPrice = (baseSlabPrice, tax = 0.18, targetMargin = marginPct) => {
+    const price = Number(baseSlabPrice) || 0;
+    if (price <= 0) return 0;
+    const m = Math.max(0, Math.min(45, Number(targetMargin) || 0)) / 100;
+    if (Math.abs(m - 0.3) < 1e-9) return price;
+    const t = Number(tax) || 0.18;
+    const netRealization = price - (price / (1 + t)) * 0.3;
+    const denom = 1 + t - m;
+    if (denom <= 0) return price;
+    return (netRealization * (1 + t)) / denom;
+  };
+
+  // Determine active slab and price for chosen quantity and margin %
   const getActiveSlabInfo = (item, qty) => {
     if (!item) return null;
     const numQty = Math.max(1, parseInt(qty, 10) || 1);
+    const s1 = getMarginAdjustedPrice(item.slab1 || item.mrcInclGst || 0, item.tax);
+    const s2 = getMarginAdjustedPrice(item.slab2 || 0, item.tax);
+    const s3 = getMarginAdjustedPrice(item.slab3 || 0, item.tax);
+    const s4 = getMarginAdjustedPrice(item.slab4 || 0, item.tax);
 
     let activeSlabIndex = 1;
     let label = "<= 100 Units";
-    let landingPrice = Math.ceil(item.slab1 || item.mrcInclGst || 0);
+    let landingPrice = Math.ceil(s1);
 
     if (numQty > 500 && item.slab4 > 0) {
       activeSlabIndex = 4;
-      landingPrice = Math.ceil(item.slab4);
+      landingPrice = Math.ceil(s4);
       label = "> 500 Units";
     } else if (numQty > 300 && item.slab3 > 0) {
       activeSlabIndex = 3;
-      landingPrice = Math.ceil(item.slab3);
+      landingPrice = Math.ceil(s3);
       label = "301 - 500 Units";
     } else if (numQty > 100 && item.slab2 > 0) {
       activeSlabIndex = 2;
-      landingPrice = Math.ceil(item.slab2);
+      landingPrice = Math.ceil(s2);
       label = "101 - 300 Units";
     }
 
@@ -312,16 +330,17 @@ export default function InstitutionalChecker({ onBack }) {
         const matchedItem = offersData.find(o => o.code.toUpperCase() === code);
         if (matchedItem) {
           const mrp = Math.ceil(matchedItem.mrp || 0);
-          let landingPrice = Math.ceil(matchedItem.slab1 || matchedItem.mrcInclGst || 0);
+          let rawSlabPrice = matchedItem.slab1 || matchedItem.mrcInclGst || 0;
 
           if (qty > 500 && matchedItem.slab4 > 0) {
-            landingPrice = Math.ceil(matchedItem.slab4);
+            rawSlabPrice = matchedItem.slab4;
           } else if (qty > 300 && matchedItem.slab3 > 0) {
-            landingPrice = Math.ceil(matchedItem.slab3);
+            rawSlabPrice = matchedItem.slab3;
           } else if (qty > 100 && matchedItem.slab2 > 0) {
-            landingPrice = Math.ceil(matchedItem.slab2);
+            rawSlabPrice = matchedItem.slab2;
           }
 
+          const landingPrice = Math.ceil(getMarginAdjustedPrice(rawSlabPrice, matchedItem.tax));
           const discPct = mrp > 0 ? Math.round(((mrp - landingPrice) / mrp) * 100) : 0;
 
           parsedItems.push({
@@ -589,7 +608,7 @@ export default function InstitutionalChecker({ onBack }) {
             ) : (
               searchResults.map(item => {
                 const isSelected = selectedItem?.code === item.code;
-                const roundedSlab1 = Math.ceil(item.slab1 || item.mrcInclGst);
+                const roundedSlab1 = Math.ceil(getMarginAdjustedPrice(item.slab1 || item.mrcInclGst, item.tax));
                 return (
                   <div
                     key={item.code}
@@ -679,6 +698,62 @@ export default function InstitutionalChecker({ onBack }) {
                 </div>
               </div>
 
+              {/* Margin % Selector */}
+              <div className="bg-blue-50/70 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-900/60 rounded-2xl p-4 space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-800 dark:text-slate-200">
+                      Select Margin % (Quick Rate Switcher)
+                    </label>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                      Compare rates instantly at 30%, 1%, or any custom margin %.
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <div className="flex items-center bg-white dark:bg-slate-900 border border-blue-400 dark:border-blue-700 rounded-xl px-2.5 py-1 shadow-xs">
+                      <input
+                        type="number"
+                        min="0"
+                        max="45"
+                        step="0.5"
+                        value={marginPct}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          if (val === "") {
+                            setMarginPct("");
+                          } else {
+                            const parsed = parseFloat(val);
+                            setMarginPct(isNaN(parsed) ? 0 : Math.max(0, Math.min(45, parsed)));
+                          }
+                        }}
+                        onBlur={() => {
+                          if (marginPct === "" || isNaN(Number(marginPct))) setMarginPct(30);
+                        }}
+                        className="w-14 text-center text-sm font-mono font-bold text-blue-700 dark:text-blue-400 bg-transparent outline-none"
+                      />
+                      <span className="text-xs font-bold text-slate-500">%</span>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap gap-1.5">
+                  {[30, 25, 20, 15, 10, 5, 1, 0].map(pct => (
+                    <button
+                      key={pct}
+                      type="button"
+                      onClick={() => setMarginPct(pct)}
+                      className={`px-3 py-1 text-xs font-mono font-semibold rounded-lg border transition-all cursor-pointer ${
+                        Number(marginPct) === pct
+                          ? "bg-blue-600 text-white border-blue-600 shadow-xs"
+                          : "bg-white dark:bg-slate-900 border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:border-blue-400"
+                      }`}
+                    >
+                      {pct}%
+                    </button>
+                  ))}
+                </div>
+              </div>
+
               {/* Quantity Input Selector */}
               <div className="bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 rounded-2xl p-4 flex flex-col sm:flex-row items-center justify-between gap-4">
                 <div>
@@ -742,85 +817,44 @@ export default function InstitutionalChecker({ onBack }) {
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  {/* Slab 1 */}
-                  <div className={`p-4 rounded-2xl border transition-all ${
-                    activeSlabInfo?.activeSlabIndex === 1 
-                      ? "bg-blue-50/60 dark:bg-blue-950/30 border-blue-500 ring-1 ring-blue-500/30 shadow-xs" 
-                      : "bg-slate-50 dark:bg-slate-800/40 border-slate-200 dark:border-slate-800"
-                  }`}>
-                    <div className="flex justify-between items-center mb-1">
-                      <span className="text-xs font-medium text-slate-500 dark:text-slate-400">Slab 1 (1 - 100 Units)</span>
-                      {activeSlabInfo?.activeSlabIndex === 1 && (
-                        <span className="px-2 py-0.5 bg-blue-600 text-white text-[10px] font-medium rounded shadow-xs">ACTIVE</span>
-                      )}
-                    </div>
-                    <div className="text-lg font-bold text-slate-900 dark:text-white">
-                      ₹{Math.ceil(selectedItem.slab1 || selectedItem.mrcInclGst || 0).toLocaleString('en-IN')}
-                    </div>
-                    <div className="text-[11px] font-normal text-slate-400">
-                      Margin: {selectedItem.mrp && selectedItem.slab1 ? Math.round(((selectedItem.mrp - Math.ceil(selectedItem.slab1))/selectedItem.mrp)*100) : 0}% Off MRP
-                    </div>
-                  </div>
-
-                  {/* Slab 2 */}
-                  <div className={`p-4 rounded-2xl border transition-all ${
-                    activeSlabInfo?.activeSlabIndex === 2 
-                      ? "bg-blue-50/60 dark:bg-blue-950/30 border-blue-500 ring-1 ring-blue-500/30 shadow-xs" 
-                      : "bg-slate-50 dark:bg-slate-800/40 border-slate-200 dark:border-slate-800"
-                  }`}>
-                    <div className="flex justify-between items-center mb-1">
-                      <span className="text-xs font-medium text-slate-500 dark:text-slate-400">Slab 2 (101 - 300 Units)</span>
-                      {activeSlabInfo?.activeSlabIndex === 2 && (
-                        <span className="px-2 py-0.5 bg-blue-600 text-white text-[10px] font-medium rounded shadow-xs">ACTIVE</span>
-                      )}
-                    </div>
-                    <div className="text-lg font-bold text-slate-900 dark:text-white">
-                      ₹{Math.ceil(selectedItem.slab2 || 0).toLocaleString('en-IN')}
-                    </div>
-                    <div className="text-[11px] font-normal text-slate-400">
-                      Margin: {selectedItem.mrp && selectedItem.slab2 ? Math.round(((selectedItem.mrp - Math.ceil(selectedItem.slab2))/selectedItem.mrp)*100) : 0}% Off MRP
-                    </div>
-                  </div>
-
-                  {/* Slab 3 */}
-                  <div className={`p-4 rounded-2xl border transition-all ${
-                    activeSlabInfo?.activeSlabIndex === 3 
-                      ? "bg-blue-50/60 dark:bg-blue-950/30 border-blue-500 ring-1 ring-blue-500/30 shadow-xs" 
-                      : "bg-slate-50 dark:bg-slate-800/40 border-slate-200 dark:border-slate-800"
-                  }`}>
-                    <div className="flex justify-between items-center mb-1">
-                      <span className="text-xs font-medium text-slate-500 dark:text-slate-400">Slab 3 (301 - 500 Units)</span>
-                      {activeSlabInfo?.activeSlabIndex === 3 && (
-                        <span className="px-2 py-0.5 bg-blue-600 text-white text-[10px] font-medium rounded shadow-xs">ACTIVE</span>
-                      )}
-                    </div>
-                    <div className="text-lg font-bold text-slate-900 dark:text-white">
-                      ₹{Math.ceil(selectedItem.slab3 || 0).toLocaleString('en-IN')}
-                    </div>
-                    <div className="text-[11px] font-normal text-slate-400">
-                      Margin: {selectedItem.mrp && selectedItem.slab3 ? Math.round(((selectedItem.mrp - Math.ceil(selectedItem.slab3))/selectedItem.mrp)*100) : 0}% Off MRP
-                    </div>
-                  </div>
-
-                  {/* Slab 4 */}
-                  <div className={`p-4 rounded-2xl border transition-all ${
-                    activeSlabInfo?.activeSlabIndex === 4 
-                      ? "bg-blue-50/60 dark:bg-blue-950/30 border-blue-500 ring-1 ring-blue-500/30 shadow-xs" 
-                      : "bg-slate-50 dark:bg-slate-800/40 border-slate-200 dark:border-slate-800"
-                  }`}>
-                    <div className="flex justify-between items-center mb-1">
-                      <span className="text-xs font-medium text-slate-500 dark:text-slate-400">Slab 4 (&gt; 500 Units)</span>
-                      {activeSlabInfo?.activeSlabIndex === 4 && (
-                        <span className="px-2 py-0.5 bg-blue-600 text-white text-[10px] font-medium rounded shadow-xs">ACTIVE</span>
-                      )}
-                    </div>
-                    <div className="text-lg font-bold text-slate-900 dark:text-white">
-                      ₹{Math.ceil(selectedItem.slab4 || 0).toLocaleString('en-IN')}
-                    </div>
-                    <div className="text-[11px] font-normal text-slate-400">
-                      Margin: {selectedItem.mrp && selectedItem.slab4 ? Math.round(((selectedItem.mrp - Math.ceil(selectedItem.slab4))/selectedItem.mrp)*100) : 0}% Off MRP
-                    </div>
-                  </div>
+                  {[
+                    { idx: 1, title: "Slab 1 (1 - 100 Units)", raw: selectedItem.slab1 || selectedItem.mrcInclGst || 0 },
+                    { idx: 2, title: "Slab 2 (101 - 300 Units)", raw: selectedItem.slab2 || 0 },
+                    { idx: 3, title: "Slab 3 (301 - 500 Units)", raw: selectedItem.slab3 || 0 },
+                    { idx: 4, title: "Slab 4 (> 500 Units)", raw: selectedItem.slab4 || 0 },
+                  ].map((slab) => {
+                    const isActive = activeSlabInfo?.activeSlabIndex === slab.idx;
+                    const hasSlab = Number(slab.raw) > 0;
+                    const adjPrice = hasSlab ? Math.ceil(getMarginAdjustedPrice(slab.raw, selectedItem.tax)) : 0;
+                    const offMrp = hasSlab && selectedItem.mrp
+                      ? Math.round(((selectedItem.mrp - adjPrice) / selectedItem.mrp) * 100)
+                      : 0;
+                    return (
+                      <div
+                        key={slab.idx}
+                        className={`p-4 rounded-2xl border transition-all ${
+                          isActive
+                            ? "bg-blue-50/60 dark:bg-blue-950/30 border-blue-500 ring-1 ring-blue-500/30 shadow-xs"
+                            : !hasSlab
+                            ? "bg-slate-50/50 dark:bg-slate-800/20 border-slate-200/70 dark:border-slate-800/60 opacity-60"
+                            : "bg-slate-50 dark:bg-slate-800/40 border-slate-200 dark:border-slate-800"
+                        }`}
+                      >
+                        <div className="flex justify-between items-center mb-1">
+                          <span className="text-xs font-medium text-slate-500 dark:text-slate-400">{slab.title}</span>
+                          {isActive && (
+                            <span className="px-2 py-0.5 bg-blue-600 text-white text-[10px] font-medium rounded shadow-xs">ACTIVE</span>
+                          )}
+                        </div>
+                        <div className="text-lg font-bold text-slate-900 dark:text-white">
+                          {hasSlab ? `₹${adjPrice.toLocaleString('en-IN')}` : "N/A"}
+                        </div>
+                        <div className="text-[11px] font-normal text-slate-400">
+                          {hasSlab ? `Discount: ${offMrp}% Off MRP` : "Not available in this slab"}
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
 
@@ -977,6 +1011,9 @@ export default function InstitutionalChecker({ onBack }) {
                     <span className="flex items-center gap-1.5">
                       <Sparkles className="w-3.5 h-3.5 text-blue-500" />
                       Detected: <strong className="font-semibold">{parsedStats.count} Items</strong>
+                    </span>
+                    <span className="font-mono font-semibold text-blue-700 dark:text-blue-300">
+                      @{marginPct === "" ? 30 : marginPct}%
                     </span>
                   </div>
                 </div>
