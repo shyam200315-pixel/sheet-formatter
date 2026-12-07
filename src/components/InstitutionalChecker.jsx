@@ -698,15 +698,15 @@ export default function InstitutionalChecker({ onBack }) {
                 </div>
               </div>
 
-              {/* Margin % Selector */}
+              {/* Franchise Commission % Selector */}
               <div className="bg-blue-50/70 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-900/60 rounded-2xl p-4 space-y-3">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                   <div>
                     <label className="block text-xs font-semibold text-slate-800 dark:text-slate-200">
-                      Select Margin % (Quick Rate Switcher)
+                      Franchise Commission % (on Sale)
                     </label>
                     <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                      Compare rates instantly at 30%, 1%, or any custom margin %.
+                      Switch between 30% (EBO sheet), 1%, or custom commission % — hidden from Copy Quote &amp; Excel export.
                     </p>
                   </div>
                   <div className="flex items-center gap-2">
