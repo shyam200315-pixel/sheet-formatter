@@ -29,6 +29,7 @@ import ExcelJS from "exceljs";
 import { saveAs } from "file-saver";
 import * as XLSX from "xlsx";
 import institutionalData from "../institutionalOffers.json";
+import institutionalDataOld from "../institutionalOffersOld.json";
 
 export default function InstitutionalChecker({ onBack }) {
   // Password Protection State - Always require password on page refresh / load
@@ -45,7 +46,12 @@ export default function InstitutionalChecker({ onBack }) {
   }, []);
 
   // Master Data & Search State
-  const [offersData] = useState(institutionalData || []);
+  const [priceFileMode, setPriceFileMode] = useState(null); // null | "old" | "new"
+  const [showFilePickerModal, setShowFilePickerModal] = useState(false);
+  const offersData = useMemo(
+    () => (priceFileMode === "old" ? institutionalDataOld || [] : institutionalData || []),
+    [priceFileMode]
+  );
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedItem, setSelectedItem] = useState(null);
   const [quantity, setQuantity] = useState(1);
@@ -68,6 +74,18 @@ export default function InstitutionalChecker({ onBack }) {
       return [];
     }
   });
+
+  // Re-sync selected item when switching between Old and New files
+  const handleSelectPriceFile = (mode) => {
+    setPriceFileMode(mode);
+    setShowFilePickerModal(false);
+    const nextList = mode === "old" ? institutionalDataOld || [] : institutionalData || [];
+    if (selectedItem?.code) {
+      const updated = nextList.find(i => i.code.toUpperCase() === selectedItem.code.toUpperCase()) || null;
+      setSelectedItem(updated);
+    }
+    toast.success(mode === "old" ? "Switched to Old Price File (820 items)" : "Switched to New EBO V6 File (772 items)");
+  };
 
   // Auto-select item when searching if exact match found
   useEffect(() => {
@@ -106,6 +124,7 @@ export default function InstitutionalChecker({ onBack }) {
     e?.preventDefault();
     if (passwordInput.trim().toLowerCase() === masterPassword.trim().toLowerCase()) {
       setIsUnlocked(true);
+      setShowFilePickerModal(true);
       try {
         sessionStorage.removeItem("institutional_unlocked");
       } catch (e) {}
@@ -119,6 +138,9 @@ export default function InstitutionalChecker({ onBack }) {
 
   const handleLock = () => {
     setIsUnlocked(false);
+    setPriceFileMode(null);
+    setShowFilePickerModal(false);
+    setSelectedItem(null);
     try {
       sessionStorage.removeItem("institutional_unlocked");
     } catch (e) {}
@@ -137,10 +159,11 @@ export default function InstitutionalChecker({ onBack }) {
     ).slice(0, 30);
   }, [searchTerm, offersData]);
 
-  // Calculate margin-adjusted landing price from 30% base slab while preserving net realization
+  // Calculate margin-adjusted landing price from 30% base slab while preserving net realization (New file only)
   const getMarginAdjustedPrice = (baseSlabPrice, tax = 0.18, targetMargin = marginPct) => {
     const price = Number(baseSlabPrice) || 0;
     if (price <= 0) return 0;
+    if (priceFileMode === "old") return price;
     const m = Math.max(0, Math.min(45, Number(targetMargin) || 0)) / 100;
     if (Math.abs(m - 0.3) < 1e-9) return price;
     const t = Number(tax) || 0.18;
@@ -472,6 +495,7 @@ export default function InstitutionalChecker({ onBack }) {
         onBack={onBack}
         onUnlock={() => {
           setIsUnlocked(true);
+          setShowFilePickerModal(true);
           try {
             sessionStorage.removeItem("institutional_unlocked");
           } catch (e) {}
@@ -503,6 +527,19 @@ export default function InstitutionalChecker({ onBack }) {
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
+          {/* Active Price File Switcher Button */}
+          <button
+            onClick={() => setShowFilePickerModal(true)}
+            className={`px-3.5 py-2 font-medium text-xs rounded-xl border transition-all flex items-center gap-2 cursor-pointer ${
+              priceFileMode === "old"
+                ? "bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-800 text-amber-800 dark:text-amber-300 hover:bg-amber-100"
+                : "bg-emerald-50 dark:bg-emerald-950/40 border-emerald-300 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300 hover:bg-emerald-100"
+            }`}
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+            {priceFileMode === "old" ? "Old File (820)" : "New File (772)"}
+          </button>
+
           {/* Bulk Excel Order Sheet Option Button */}
           <button
             onClick={() => setShowBulkModal(true)}
@@ -698,7 +735,26 @@ export default function InstitutionalChecker({ onBack }) {
                 </div>
               </div>
 
-              {/* Franchise Commission % Selector */}
+              {/* Franchise Commission % Selector (New File) or Old File Banner */}
+              {priceFileMode === "old" ? (
+                <div className="bg-amber-50/80 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/60 rounded-2xl p-3.5 flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <span className="block text-xs font-semibold text-amber-900 dark:text-amber-200">
+                      Old Price File Active (820 items)
+                    </span>
+                    <span className="text-[11px] text-amber-700 dark:text-amber-400">
+                      Showing previous fixed slab rates.
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowFilePickerModal(true)}
+                    className="px-3 py-1.5 bg-white dark:bg-slate-900 border border-amber-300 dark:border-amber-700 text-amber-800 dark:text-amber-300 text-xs font-medium rounded-xl hover:bg-amber-100 transition-all cursor-pointer"
+                  >
+                    Switch File
+                  </button>
+                </div>
+              ) : (
               <div className="bg-blue-50/70 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-900/60 rounded-2xl p-4 space-y-3">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                   <div>
@@ -753,6 +809,7 @@ export default function InstitutionalChecker({ onBack }) {
                   ))}
                 </div>
               </div>
+              )}
 
               {/* Quantity Input Selector */}
               <div className="bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 rounded-2xl p-4 flex flex-col sm:flex-row items-center justify-between gap-4">
@@ -914,6 +971,92 @@ export default function InstitutionalChecker({ onBack }) {
         </div>
       </div>
 
+      {/* OLD VS NEW PRICE FILE SELECTOR POPUP */}
+      <AnimatePresence>
+        {showFilePickerModal && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs">
+            <motion.div
+              initial={{ opacity: 0, scale: 0.95, y: 12 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.95, y: 12 }}
+              className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl w-full max-w-lg p-6 shadow-2xl space-y-5"
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <div className="p-2.5 bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 rounded-2xl border border-blue-100 dark:border-blue-900/50">
+                    <Layers className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h2 className="text-base font-bold text-slate-900 dark:text-white">
+                      Select Institutional Price File
+                    </h2>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                      Choose which rate sheet you want to check or export right now.
+                    </p>
+                  </div>
+                </div>
+                {priceFileMode && (
+                  <button
+                    onClick={() => setShowFilePickerModal(false)}
+                    className="p-1.5 text-slate-400 hover:text-slate-600 dark:hover:text-white rounded-full hover:bg-slate-100 dark:hover:bg-slate-800 transition-all cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <button
+                  type="button"
+                  onClick={() => handleSelectPriceFile("old")}
+                  className={`p-4 rounded-2xl border-2 text-left transition-all cursor-pointer space-y-2 ${
+                    priceFileMode === "old"
+                      ? "bg-amber-50/70 dark:bg-amber-950/30 border-amber-500 shadow-sm"
+                      : "bg-slate-50 dark:bg-slate-800/40 border-slate-200 dark:border-slate-700 hover:border-amber-400"
+                  }`}
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="px-2.5 py-0.5 bg-amber-100 dark:bg-amber-900/50 text-amber-800 dark:text-amber-300 text-[11px] font-semibold rounded-lg">
+                      OLD FILE
+                    </span>
+                    <span className="text-xs font-mono text-slate-500 dark:text-slate-400">820 items</span>
+                  </div>
+                  <div className="text-sm font-bold text-slate-900 dark:text-white">
+                    Previous Rate Sheet
+                  </div>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
+                    Purane fixed slab rates (including old regular &amp; liquidation items).
+                  </p>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => handleSelectPriceFile("new")}
+                  className={`p-4 rounded-2xl border-2 text-left transition-all cursor-pointer space-y-2 ${
+                    priceFileMode === "new"
+                      ? "bg-blue-50/70 dark:bg-blue-950/30 border-blue-500 shadow-sm"
+                      : "bg-slate-50 dark:bg-slate-800/40 border-slate-200 dark:border-slate-700 hover:border-blue-400"
+                  }`}
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="px-2.5 py-0.5 bg-blue-100 dark:bg-blue-900/50 text-blue-700 dark:text-blue-300 text-[11px] font-semibold rounded-lg">
+                      NEW FILE
+                    </span>
+                    <span className="text-xs font-mono text-slate-500 dark:text-slate-400">772 items</span>
+                  </div>
+                  <div className="text-sm font-bold text-slate-900 dark:text-white">
+                    Updated EBO V6 Sheet
+                  </div>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
+                    Naye rates with Franchise Commission % switcher (30%, 1%, etc.).
+                  </p>
+                </button>
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+
       {/* ELEGANT LIGHT THEMED BULK RATES EXCEL GENERATOR MODAL */}
       <AnimatePresence>
         {showBulkModal && (
@@ -1013,7 +1156,7 @@ export default function InstitutionalChecker({ onBack }) {
                       Detected: <strong className="font-semibold">{parsedStats.count} Items</strong>
                     </span>
                     <span className="font-mono font-semibold text-blue-700 dark:text-blue-300">
-                      @{marginPct === "" ? 30 : marginPct}%
+                      {priceFileMode === "old" ? "Old File" : `@${marginPct === "" ? 30 : marginPct}%`}
                     </span>
                   </div>
                 </div>
