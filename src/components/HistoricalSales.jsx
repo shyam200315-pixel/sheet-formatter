@@ -3,11 +3,25 @@ import * as XLSX from "xlsx";
 import ExcelJS from "exceljs";
 import { saveAs } from "file-saver";
 import { appendHistoricalData, loadHistoricalData, saveHistoricalData, clearHistoricalData, parseBillDate, findHeaderRowIndex, normalizeStoreName, deleteFileFromCloud, subscribeToCloudUpdates } from "../helpers";
+import { TARGET_SEED_DATA } from "../data/targetTrackerSeed";
 import { motion, AnimatePresence } from "framer-motion";
 import { Lock, Upload, Database, FileSpreadsheet, Search, Trash2, Calendar, Store, X, TrendingUp, DollarSign, Package, Receipt, FileText, Clock, Cloud, RefreshCw, UploadCloud, Settings } from "lucide-react";
 import toast from "react-hot-toast";
 import { renderProgressToast } from "./ProgressToast";
 import PasswordLockScreen from "./PasswordLockScreen";
+
+const PREVIEW_MONTH_MAP = {
+  jan: "01", feb: "02", mar: "03", apr: "04", may: "05", jun: "06",
+  jul: "07", aug: "08", sep: "09", oct: "10", nov: "11", dec: "12"
+};
+
+function parsePreviewMonthToYm(monthStr) {
+  if (!monthStr) return null;
+  const m = String(monthStr).trim().match(/^([A-Za-z]{3})[- ](\d{4})$/);
+  if (!m) return null;
+  const mm = PREVIEW_MONTH_MAP[m[1].toLowerCase()];
+  return mm ? `${m[2]}-${mm}` : null;
+}
 
 export default function HistoricalSales() {
   const [isAuthenticated, setIsAuthenticated] = useState(false);
@@ -29,6 +43,16 @@ export default function HistoricalSales() {
   const [storeMaxDates, setStoreMaxDates] = useState({});
   const [storeDateRanges, setStoreDateRanges] = useState({});
   const [dbLatestDate, setDbLatestDate] = useState(null);
+
+  const monthlyTargetsMap = useMemo(() => {
+    try {
+      const saved = localStorage.getItem("target_tracker_monthly_data_v1");
+      if (saved) {
+        return { ...TARGET_SEED_DATA, ...JSON.parse(saved) };
+      }
+    } catch (e) {}
+    return TARGET_SEED_DATA;
+  }, [rawData]);
   const [indexedData, setIndexedData] = useState(null);
   const [globalInsights, setGlobalInsights] = useState(null);
   const [fileGroups, setFileGroups] = useState([]);
@@ -969,15 +993,31 @@ export default function HistoricalSales() {
                               )}
                             </div>
                           </td>
-                          {selectedStores.map(store => (
-                            <React.Fragment key={store}>
-                              <td className="px-4 py-3 border-l border-gray-100 dark:border-gray-800">{formatCurrency(row[`${store} Sales`] || 0, 0)}</td>
-                              <td className="px-4 py-3 bg-gray-50/50 dark:bg-slate-800/30">{(row[`${store} Qty`] || 0).toLocaleString()}</td>
-                              <td className="px-4 py-3 bg-blue-50/30 dark:bg-blue-900/10 font-semibold text-blue-600 dark:text-blue-400">{(row[`${store} Bills`] || 0).toLocaleString()}</td>
-                              <td className="px-4 py-3 bg-amber-50/30 dark:bg-amber-900/10 font-semibold text-amber-600 dark:text-amber-400">{formatCurrency(row[`${store} ABV`] || 0, 2)}</td>
-                              <td className="px-4 py-3 bg-purple-50/30 dark:bg-purple-900/10 font-semibold text-purple-600 dark:text-purple-400">{(row[`${store} UPT`] || 0).toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}</td>
-                            </React.Fragment>
-                          ))}
+                          {selectedStores.map(store => {
+                            const ym = parsePreviewMonthToYm(row.Month);
+                            const normStore = normalizeStoreName(store);
+                            const storeTarget = ym
+                              ? (monthlyTargetsMap?.[ym]?.[store]?.target ?? monthlyTargetsMap?.[ym]?.[normStore]?.target ?? 0)
+                              : 0;
+                            return (
+                              <React.Fragment key={store}>
+                                <td className="px-4 py-3 border-l border-gray-100 dark:border-gray-800">
+                                  <div className="flex flex-col items-start">
+                                    <span>{formatCurrency(row[`${store} Sales`] || 0, 0)}</span>
+                                    {storeTarget > 0 && (
+                                      <span className="mt-1 inline-flex items-center px-1.5 py-0.5 rounded text-[11px] font-semibold bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/60 whitespace-nowrap">
+                                        Tgt: {formatCurrency(storeTarget, 0)}
+                                      </span>
+                                    )}
+                                  </div>
+                                </td>
+                                <td className="px-4 py-3 bg-gray-50/50 dark:bg-slate-800/30">{(row[`${store} Qty`] || 0).toLocaleString()}</td>
+                                <td className="px-4 py-3 bg-blue-50/30 dark:bg-blue-900/10 font-semibold text-blue-600 dark:text-blue-400">{(row[`${store} Bills`] || 0).toLocaleString()}</td>
+                                <td className="px-4 py-3 bg-amber-50/30 dark:bg-amber-900/10 font-semibold text-amber-600 dark:text-amber-400">{formatCurrency(row[`${store} ABV`] || 0, 2)}</td>
+                                <td className="px-4 py-3 bg-purple-50/30 dark:bg-purple-900/10 font-semibold text-purple-600 dark:text-purple-400">{(row[`${store} UPT`] || 0).toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}</td>
+                              </React.Fragment>
+                            );
+                          })}
                         </tr>
                       );
                     })}
