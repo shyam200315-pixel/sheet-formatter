@@ -996,17 +996,32 @@ export default function HistoricalSales() {
                           {selectedStores.map(store => {
                             const ym = parsePreviewMonthToYm(row.Month);
                             const normStore = normalizeStoreName(store);
-                            const storeTarget = ym
+                            const fullTarget = ym
                               ? (monthlyTargetsMap?.[ym]?.[store]?.target ?? monthlyTargetsMap?.[ym]?.[normStore]?.target ?? 0)
                               : 0;
+                            let displayTarget = fullTarget;
+                            let targetLabel = "Tgt";
+                            if (isLastRow && ym && fullTarget > 0) {
+                              const mtdStr = row[`${store} MtdLabel`] || row.mtdLabel || "";
+                              const dayMatch = String(mtdStr).match(/(\d{1,2})/);
+                              if (dayMatch) {
+                                const [yNum, mNum] = ym.split("-").map(Number);
+                                const daysInMonth = new Date(yNum, mNum, 0).getDate();
+                                const mtdDay = Math.min(daysInMonth, Math.max(1, parseInt(dayMatch[1], 10)));
+                                if (mtdDay < daysInMonth) {
+                                  displayTarget = Math.round((fullTarget / daysInMonth) * mtdDay);
+                                  targetLabel = "MTD Tgt";
+                                }
+                              }
+                            }
                             return (
                               <React.Fragment key={store}>
                                 <td className="px-4 py-3 border-l border-gray-100 dark:border-gray-800">
                                   <div className="flex flex-col items-start">
                                     <span>{formatCurrency(row[`${store} Sales`] || 0, 0)}</span>
-                                    {storeTarget > 0 && (
+                                    {displayTarget > 0 && (
                                       <span className="mt-1 inline-flex items-center px-1.5 py-0.5 rounded text-[11px] font-semibold bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/60 whitespace-nowrap">
-                                        Tgt: {formatCurrency(storeTarget, 0)}
+                                        {targetLabel}: {formatCurrency(displayTarget, 0)}
                                       </span>
                                     )}
                                   </div>
