@@ -143,8 +143,12 @@ export default function TargetTracker({ onBack, storeTargetsMap = {} }) {
       const saved = localStorage.getItem(STORAGE_KEY);
       if (saved) {
         const parsed = JSON.parse(saved);
-        // Ensure seed months exist if missing
-        return { ...TARGET_SEED_DATA, ...parsed };
+        // Clean out any accidental pre-2026-07 entries created from historical sales sync
+        const cleaned = {};
+        Object.entries(parsed).forEach(([k, v]) => {
+          if (k >= "2026-07") cleaned[k] = v;
+        });
+        return { ...TARGET_SEED_DATA, ...cleaned };
       }
     } catch (e) {}
     return TARGET_SEED_DATA;
@@ -299,24 +303,26 @@ export default function TargetTracker({ onBack, storeTargetsMap = {} }) {
       setMonthlyData((prev) => {
         const next = { ...prev };
         syncedMonths.forEach((ym) => {
-          // For Jul-Sep 2026 (where seed achievement is 0) and Dec 2026+ (active/future months),
-          // auto-sync live achievements from App Historical DB!
-          const isFutureOrActive = ym >= "2026-12" || ym <= "2026-09";
+          // Only sync Jul-Sep 2026 (where seed achievement is 0) and Dec 2026+ (active/future months).
+          // Never invent targets/entries for old pre-2026-07 months!
+          if (ym < "2026-07") return;
+          const isJulToSep = ym >= "2026-07" && ym <= "2026-09";
+          const isFutureOrActive = ym >= "2026-12" || isJulToSep;
           const existingMonth = next[ym] ? { ...next[ym] } : {};
           let changed = false;
 
           Object.entries(agg[ym]).forEach(([store, liveAmt]) => {
             const roundedAmt = Math.round(liveAmt);
             const curEntry = existingMonth[store] || {
-              target: storeTargetsMap[store] || 0,
+              target: ym >= "2026-12" ? (storeTargetsMap[store] || 0) : 0,
               achievement: 0
             };
             if (isFutureOrActive || !next[ym] || !curEntry.achievement) {
               // Update if live app sales exceed current (for Dec 11+ or Jul-Sep) or if month is brand new
-              if (ym > "2026-12" || ym <= "2026-09" || !next[ym] || roundedAmt > (curEntry.achievement || 0)) {
+              if (ym > "2026-12" || isJulToSep || !next[ym] || roundedAmt > (curEntry.achievement || 0)) {
                 existingMonth[store] = {
                   ...curEntry,
-                  target: curEntry.target || storeTargetsMap[store] || 0,
+                  target: curEntry.target || (ym >= "2026-12" ? (storeTargetsMap[store] || 0) : 0),
                   achievement: roundedAmt
                 };
                 changed = true;

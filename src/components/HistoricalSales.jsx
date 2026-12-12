@@ -996,7 +996,7 @@ export default function HistoricalSales() {
                           {selectedStores.map(store => {
                             const ym = parsePreviewMonthToYm(row.Month);
                             const normStore = normalizeStoreName(store);
-                            const fullTarget = ym
+                            const fullTarget = ym && ym >= "2026-07"
                               ? (monthlyTargetsMap?.[ym]?.[store]?.target ?? monthlyTargetsMap?.[ym]?.[normStore]?.target ?? 0)
                               : 0;
                             let displayTarget = fullTarget;
