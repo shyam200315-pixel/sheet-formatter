@@ -835,14 +835,22 @@ export default function TargetTracker({ onBack, storeTargetsMap = {} }) {
 
       const buffer = await workbook.xlsx.writeBuffer();
       const blob = new Blob([buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
-      const fileTag =
-        periodMode === "quarterly"
-          ? selectedQuarter
-          : periodMode === "half-yearly"
-          ? selectedHalf
-          : selectedMonth;
-      saveAs(blob, `Target_vs_Achievement_${fileTag}.xlsx`);
-      toast.success(`Downloaded exact Excel: Target_vs_Achievement_${fileTag}.xlsx`);
+      let fileTag = "";
+      if (periodMode === "monthly") {
+        fileTag = formatMonthLabel(selectedMonth).replace(/\s+/g, "_");
+      } else if (periodMode === "quarterly") {
+        const qInfo = getIndianFYQuarterInfo(selectedQuarter);
+        fileTag = qInfo.label.replace(/[()]/g, "").replace(/\s+-\s+/g, "-").replace(/\s+/g, "_");
+      } else if (selectedHalf === "last6") {
+        const firstM = formatShortMonth(activeMonths[0]).replace(/\s+/g, "");
+        const lastM = formatShortMonth(activeMonths[activeMonths.length - 1]).replace(/\s+/g, "");
+        fileTag = `Last_6_Months_${firstM}-${lastM}`;
+      } else {
+        fileTag = getHalfYearLabel(selectedHalf).replace(/[()•]/g, "").replace(/\s+-\s+/g, "-").replace(/\s+/g, "_").replace(/_+$/, "");
+      }
+      const fileName = `Target_vs_Achievement_${fileTag}.xlsx`;
+      saveAs(blob, fileName);
+      toast.success(`Downloaded: ${fileName}`);
     } catch (err) {
       console.error("Excel download error:", err);
       toast.error("Failed to generate Excel file.");
