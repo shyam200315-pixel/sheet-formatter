@@ -53,6 +53,54 @@ function formatShortMonth(ym) {
   return `${SHORT_MONTHS[m - 1]} ${y}`;
 }
 
+function addMonths(ym, offset) {
+  const [y, m] = ym.split("-").map(Number);
+  const d = new Date(y, m - 1 + offset, 1);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+}
+
+function getCurrentYearMonth() {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+}
+
+function getIndianFYQuarterInfo(ym) {
+  const [y, m] = ym.split("-").map(Number);
+  let qNum, fyStart, startM;
+  if (m >= 4 && m <= 6) {
+    qNum = 1; fyStart = y; startM = 4;
+  } else if (m >= 7 && m <= 9) {
+    qNum = 2; fyStart = y; startM = 7;
+  } else if (m >= 10 && m <= 12) {
+    qNum = 3; fyStart = y; startM = 10;
+  } else {
+    qNum = 4; fyStart = y - 1; startM = 1;
+  }
+  const startYm = `${y}-${String(startM).padStart(2, "0")}`;
+  const endYm = addMonths(startYm, 2);
+  const fyLabel = `FY${String(fyStart).slice(-2)}-${String(fyStart + 1).slice(-2)}`;
+  const endM = Number(endYm.split("-")[1]);
+  const endY = Number(endYm.split("-")[0]);
+  return {
+    startYm,
+    label: `Q${qNum} ${fyLabel} (${SHORT_MONTHS[startM - 1]} - ${SHORT_MONTHS[endM - 1]} ${endY})`
+  };
+}
+
+function getHalfYearStart(ym) {
+  const [y, m] = ym.split("-").map(Number);
+  return m >= 7 ? `${y}-07` : `${y}-01`;
+}
+
+function getHalfYearLabel(startYm) {
+  const [y, m] = startYm.split("-").map(Number);
+  const endYm = addMonths(startYm, 5);
+  const endM = Number(endYm.split("-")[1]);
+  const endY = Number(endYm.split("-")[0]);
+  const hNum = m === 7 ? "H2" : "H1";
+  return `${hNum} ${y} (${SHORT_MONTHS[m - 1]} - ${SHORT_MONTHS[endM - 1]} ${endY} • 6M)`;
+}
+
 function getAllStoresList(monthlyData) {
   const set = new Set(MASTER_STORES);
   Object.values(monthlyData || {}).forEach((monthObj) => {
@@ -106,10 +154,11 @@ export default function TargetTracker({ onBack, storeTargetsMap = {} }) {
     "2026-12": "December 2026 (Till 11 Dec)"
   }));
 
+  const currentYm = getCurrentYearMonth();
   const [periodMode, setPeriodMode] = useState("quarterly"); // 'monthly' | 'quarterly' | 'half-yearly'
-  const [selectedQuarter, setSelectedQuarter] = useState("2026-Q4"); // 2026-Q3 (Jul-Sep), 2026-Q4 (Oct-Dec), 2027-Q1 (Jan-Mar)
-  const [selectedHalf, setSelectedHalf] = useState("2026-H2"); // 2026-H2 (Jul-Dec 2026), 2027-H1 (Jan-Jun 2027), last6
-  const [selectedMonth, setSelectedMonth] = useState("2026-12");
+  const [selectedQuarter, setSelectedQuarter] = useState(() => getIndianFYQuarterInfo(currentYm).startYm);
+  const [selectedHalf, setSelectedHalf] = useState(() => getHalfYearStart(currentYm));
+  const [selectedMonth, setSelectedMonth] = useState(() => currentYm);
   const [activeSubTab, setActiveSubTab] = useState("consolidated"); // 'consolidated' | 'breakup'
 
   const [isSyncing, setIsSyncing] = useState(false);
@@ -123,26 +172,63 @@ export default function TargetTracker({ onBack, storeTargetsMap = {} }) {
     } catch (e) {}
   }, [monthlyData]);
 
-  // Determine active months for selected period
+  // Dynamic dropdown options from 2026-07 up to future periods beyond today
+  const { monthOptions, quarterOptions, halfOptions } = useMemo(() => {
+    const startYm = "2026-07";
+    const maxDataYm = Object.keys(monthlyData).sort().slice(-1)[0] || currentYm;
+    const futureMonthLimit = addMonths(currentYm > maxDataYm ? currentYm : maxDataYm, 3);
+
+    const mOpts = [];
+    let cursor = startYm;
+    while (cursor <= futureMonthLimit) {
+      mOpts.push(cursor);
+      cursor = addMonths(cursor, 1);
+    }
+
+    const qStart = "2026-07";
+    const qLimit = addMonths(getIndianFYQuarterInfo(currentYm).startYm, 6);
+    const qOpts = [];
+    let qCur = qStart;
+    while (qCur <= qLimit) {
+      qOpts.push(getIndianFYQuarterInfo(qCur));
+      qCur = addMonths(qCur, 3);
+    }
+
+    const hStart = "2026-07";
+    const hLimit = addMonths(getHalfYearStart(currentYm), 6);
+    const hOpts = [];
+    let hCur = hStart;
+    while (hCur <= hLimit) {
+      hOpts.push({ value: hCur, label: getHalfYearLabel(hCur) });
+      hCur = addMonths(hCur, 6);
+    }
+
+    return { monthOptions: mOpts, quarterOptions: qOpts, halfOptions: hOpts };
+  }, [monthlyData, currentYm]);
+
+  // Determine active months for selected period dynamically
   const activeMonths = useMemo(() => {
     if (periodMode === "monthly") {
       return [selectedMonth];
     }
     if (periodMode === "quarterly") {
-      if (selectedQuarter === "2026-Q3") return ["2026-07", "2026-08", "2026-09"];
-      if (selectedQuarter === "2026-Q4") return ["2026-10", "2026-11", "2026-12"];
-      if (selectedQuarter === "2027-Q1") return ["2027-01", "2027-02", "2027-03"];
-      if (selectedQuarter === "2027-Q2") return ["2027-04", "2027-05", "2027-06"];
+      return [selectedQuarter, addMonths(selectedQuarter, 1), addMonths(selectedQuarter, 2)];
     }
     if (periodMode === "half-yearly") {
-      if (selectedHalf === "2026-H2") return ["2026-07", "2026-08", "2026-09", "2026-10", "2026-11", "2026-12"];
-      if (selectedHalf === "2027-H1") return ["2027-01", "2027-02", "2027-03", "2027-04", "2027-05", "2027-06"];
-      // Rolling last 6 months from available keys
-      const allKeys = Array.from(new Set([...Object.keys(monthlyData), "2026-10", "2026-11", "2026-12"])).sort();
-      return allKeys.slice(-6);
+      if (selectedHalf === "last6") {
+        return [
+          addMonths(currentYm, -5),
+          addMonths(currentYm, -4),
+          addMonths(currentYm, -3),
+          addMonths(currentYm, -2),
+          addMonths(currentYm, -1),
+          currentYm
+        ];
+      }
+      return [0, 1, 2, 3, 4, 5].map((off) => addMonths(selectedHalf, off));
     }
-    return ["2026-10", "2026-11", "2026-12"];
-  }, [periodMode, selectedQuarter, selectedHalf, selectedMonth, monthlyData]);
+    return [selectedQuarter, addMonths(selectedQuarter, 1), addMonths(selectedQuarter, 2)];
+  }, [periodMode, selectedQuarter, selectedHalf, selectedMonth, currentYm]);
 
   const allStores = useMemo(() => getAllStoresList(monthlyData), [monthlyData]);
 
@@ -889,10 +975,9 @@ export default function TargetTracker({ onBack, storeTargetsMap = {} }) {
               onChange={(e) => setSelectedQuarter(e.target.value)}
               className="ml-2 px-3 py-1.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-medium text-slate-800 dark:text-slate-200 outline-none"
             >
-              <option value="2026-Q3">Q2 FY26-27 (Jul - Sep 2026)</option>
-              <option value="2026-Q4">Q3 FY26-27 (Oct - Dec 2026)</option>
-              <option value="2027-Q1">Q4 FY26-27 (Jan - Mar 2027)</option>
-              <option value="2027-Q2">Q1 FY27-28 (Apr - Jun 2027)</option>
+              {quarterOptions.map((q) => (
+                <option key={q.startYm} value={q.startYm}>{q.label}</option>
+              ))}
             </select>
           )}
 
@@ -902,9 +987,10 @@ export default function TargetTracker({ onBack, storeTargetsMap = {} }) {
               onChange={(e) => setSelectedHalf(e.target.value)}
               className="ml-2 px-3 py-1.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-medium text-slate-800 dark:text-slate-200 outline-none"
             >
-              <option value="2026-H2">H1/H2 2026 (Jul - Dec 2026 • 6M)</option>
-              <option value="2027-H1">H1 2027 (Jan - Jun 2027 • 6M)</option>
-              <option value="last6">Latest 6 Months</option>
+              {halfOptions.map((h) => (
+                <option key={h.value} value={h.value}>{h.label}</option>
+              ))}
+              <option value="last6">Latest 6 Months (Rolling)</option>
             </select>
           )}
 
@@ -914,7 +1000,7 @@ export default function TargetTracker({ onBack, storeTargetsMap = {} }) {
               onChange={(e) => setSelectedMonth(e.target.value)}
               className="ml-2 px-3 py-1.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-medium text-slate-800 dark:text-slate-200 outline-none"
             >
-              {["2026-07", "2026-08", "2026-09", "2026-10", "2026-11", "2026-12", "2027-01", "2027-02", "2027-03"].map((ym) => (
+              {monthOptions.map((ym) => (
                 <option key={ym} value={ym}>{formatMonthLabel(ym)}</option>
               ))}
             </select>
