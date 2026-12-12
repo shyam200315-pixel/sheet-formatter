@@ -20,12 +20,10 @@ import {
   loadDeadStockSalesData,
   syncDeadStockFromCloud,
   subscribeToDeadStockUpdates,
-  loadCachedStockData,
-  syncStockFromCloudToCache,
   normalizeStoreName,
   parseBillDate,
 } from "../helpers";
-import { subscribeToStockUpdates } from "../firebaseConfig";
+import { loadStockFromCloud, subscribeToStockUpdates } from "../firebaseConfig";
 
 function StoreMultiSelect({ options, selected, onChange }) {
   const [isOpen, setIsOpen] = useState(false);
@@ -148,7 +146,6 @@ export default function SuggestiveStock({ onBack }) {
   const [stockRows, setStockRows] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
-  const [loadTimedOut, setLoadTimedOut] = useState(false);
 
   // Filters & Tuning
   const [selectedStores, setSelectedStores] = useState([]); // [] = All Stores
@@ -199,52 +196,28 @@ export default function SuggestiveStock({ onBack }) {
     );
   };
 
-  const withTimeout = (promise, ms = 25000, label = "Request") =>
-    Promise.race([
-      promise,
-      new Promise((_, reject) =>
-        setTimeout(() => reject(new Error(`${label} timed out`)), ms)
-      ),
-    ]);
-
   const loadAllData = async (manual = false) => {
     if (manual) setIsRefreshing(true);
     else setIsLoading(true);
-    setLoadTimedOut(false);
     try {
-      // Instant local IndexedDB cache on open; manual Sync DB forces fresh Cloud pull
-      const [localSales, localStock] = await Promise.all([
-        withTimeout(manual ? syncDeadStockFromCloud() : loadDeadStockSalesData(), 60000, "Sales DB").catch((e) => {
-          console.warn("Sales DB load issue:", e);
-          return [];
-        }),
-        withTimeout(manual ? syncStockFromCloudToCache() : loadCachedStockData(), 60000, "Stock DB").catch((e) => {
-          console.warn("Stock DB load issue:", e);
-          return [];
-        }),
+      const [localSales, cloudStock] = await Promise.all([
+        loadDeadStockSalesData(),
+        loadStockFromCloud(),
       ]);
 
-      const resolvedSales = Array.isArray(localSales) ? localSales : [];
-      const resolvedStock = Array.isArray(localStock) ? localStock : [];
+      let resolvedSales = Array.isArray(localSales) ? localSales : [];
+      if (resolvedSales.length === 0) {
+        const cloudSales = await syncDeadStockFromCloud();
+        if (Array.isArray(cloudSales)) resolvedSales = cloudSales;
+      }
 
       setSalesRows(resolvedSales);
-      setStockRows(resolvedStock);
+      setStockRows(Array.isArray(cloudStock) ? cloudStock : []);
       setLastSyncedAt(new Date());
       if (manual) toast.success("Sales & Closing Stock synced!");
-
-      // Background silent refresh for Stock DB when opened from cache
-      if (!manual && resolvedStock.length > 0) {
-        syncStockFromCloudToCache().then((freshStock) => {
-          if (Array.isArray(freshStock) && freshStock.length > 0) {
-            setStockRows(freshStock);
-            setLastSyncedAt(new Date());
-          }
-        }).catch(() => {});
-      }
     } catch (err) {
       console.error("SuggestiveStock load error:", err);
-      setLoadTimedOut(true);
-      toast.error("Database load timed out. Please retry.");
+      toast.error("Failed to load database data.");
     } finally {
       setIsLoading(false);
       setIsRefreshing(false);
@@ -260,8 +233,8 @@ export default function SuggestiveStock({ onBack }) {
       if (Array.isArray(fresh)) setSalesRows(fresh);
     });
     const unsubStock = subscribeToStockUpdates(async () => {
-      const fresh = await syncStockFromCloudToCache();
-      if (Array.isArray(fresh) && fresh.length > 0) setStockRows(fresh);
+      const fresh = await loadStockFromCloud();
+      if (Array.isArray(fresh)) setStockRows(fresh);
     });
 
     return () => {
@@ -408,9 +381,10 @@ export default function SuggestiveStock({ onBack }) {
   // Lightweight filter/sort pass: runs on filter/search changes without rebuilding maps
   const categoryList = useMemo(() => {
     const cats = new Set();
-    if (preparedBase.codeToGender) {
-      for (const g of preparedBase.codeToGender.values()) {
-        if (g) cats.add(g);
+    for (const storeSalesMap of preparedBase.salesByStore.values()) {
+      for (const item of storeSalesMap.values()) {
+        const c = String(item.category || "").trim();
+        if (c && c !== "(NIL)" && c.toUpperCase() !== "UNKNOWN") cats.add(c);
       }
     }
     return Array.from(cats).sort((a, b) => a.localeCompare(b));
@@ -444,9 +418,8 @@ export default function SuggestiveStock({ onBack }) {
 
         const desc = item.desc || stockInfo?.desc || item.code;
         const category = item.category || stockInfo?.category || "General";
-        const gender = stockInfo?.gender || preparedBase.codeToGender?.get(item.code) || "";
 
-        if (selectedCategory !== "ALL" && gender.trim().toUpperCase() !== selectedCategory.trim().toUpperCase()) {
+        if (selectedCategory !== "ALL" && category.trim().toUpperCase() !== selectedCategory.trim().toUpperCase()) {
           continue;
         }
 
