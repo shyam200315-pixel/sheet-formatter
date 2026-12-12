@@ -153,7 +153,6 @@ export default function SuggestiveStock({ onBack }) {
   const [maxStockThreshold, setMaxStockThreshold] = useState(2); // 0 | 1 | 2 | 3 | 5
   const [targetCoverDays, setTargetCoverDays] = useState(15); // 15 | 30
   const [topLimit, setTopLimit] = useState(10); // 5 | 10 | 15 | 20 | 30 | 0 (All)
-  const [selectedCategory, setSelectedCategory] = useState("ALL");
   const [searchTerm, setSearchTerm] = useState("");
   const [debouncedSearchTerm, setDebouncedSearchTerm] = useState("");
   const [lastSyncedAt, setLastSyncedAt] = useState(null);
@@ -249,9 +248,8 @@ export default function SuggestiveStock({ onBack }) {
       return { storeList: [], stockMap: new Map(), salesByStore: new Map(), latestSalesDate: null, effectiveDays: 60 };
     }
 
-    // 1. Build Closing Stock map: storeKey -> itemCode -> { stock, damageStock, desc, category, gender }
+    // 1. Build Closing Stock map: storeKey -> itemCode -> { stock, damageStock, desc, category }
     const stockMap = new Map();
-    const codeToGender = new Map();
     const storeNamesSet = new Set();
 
     for (const r of stockRows) {
@@ -264,12 +262,8 @@ export default function SuggestiveStock({ onBack }) {
       if (!code || code === "UNKNOWN") continue;
 
       const desc = r.description && r.description !== "Unknown" ? r.description : r.item;
-      const gender = r.gender && r.gender !== "Unknown" ? String(r.gender).trim() : "";
-      const category = r.mainProduct && r.mainProduct !== "Unknown" ? r.mainProduct : gender || "";
+      const category = r.mainProduct && r.mainProduct !== "Unknown" ? r.mainProduct : r.gender || "";
       if (isExchangeOrScrap(category, desc)) continue;
-      if (gender && !codeToGender.has(code)) {
-        codeToGender.set(code, gender);
-      }
 
       if (!stockMap.has(store)) stockMap.set(store, new Map());
       const storeItems = stockMap.get(store);
@@ -280,7 +274,6 @@ export default function SuggestiveStock({ onBack }) {
           damageStock: 0,
           desc,
           category,
-          gender,
         });
       }
 
@@ -372,24 +365,12 @@ export default function SuggestiveStock({ onBack }) {
       salesByStore,
       latestSalesDate: maxDate,
       effectiveDays: calcDays,
-      codeToGender,
     };
   }, [salesRows, stockRows, windowDays]);
 
   const { storeList, latestSalesDate, effectiveDays } = preparedBase;
 
   // Lightweight filter/sort pass: runs on filter/search changes without rebuilding maps
-  const categoryList = useMemo(() => {
-    const cats = new Set();
-    for (const storeSalesMap of preparedBase.salesByStore.values()) {
-      for (const item of storeSalesMap.values()) {
-        const c = String(item.category || "").trim();
-        if (c && c !== "(NIL)" && c.toUpperCase() !== "UNKNOWN") cats.add(c);
-      }
-    }
-    return Array.from(cats).sort((a, b) => a.localeCompare(b));
-  }, [preparedBase]);
-
   const storeSuggestions = useMemo(() => {
     const { storeList: sortedStores, stockMap, salesByStore, effectiveDays: calcDays } = preparedBase;
     if (!sortedStores.length) return [];
@@ -418,10 +399,6 @@ export default function SuggestiveStock({ onBack }) {
 
         const desc = item.desc || stockInfo?.desc || item.code;
         const category = item.category || stockInfo?.category || "General";
-
-        if (selectedCategory !== "ALL" && category.trim().toUpperCase() !== selectedCategory.trim().toUpperCase()) {
-          continue;
-        }
 
         if (
           searchLower &&
@@ -463,7 +440,7 @@ export default function SuggestiveStock({ onBack }) {
     }
 
     return results;
-  }, [preparedBase, selectedStores, maxStockThreshold, targetCoverDays, topLimit, debouncedSearchTerm, selectedCategory]);
+  }, [preparedBase, selectedStores, maxStockThreshold, targetCoverDays, topLimit, debouncedSearchTerm]);
 
   const handleExportExcel = async () => {
     if (!storeSuggestions.length) {
@@ -661,42 +638,18 @@ export default function SuggestiveStock({ onBack }) {
           </h3>
           <p className="text-xs text-gray-600 dark:text-gray-300">
             {salesRows.length === 0 && "Dead Stock / Best Sellers database mein item-wise sales data nahi mila. "}
-            {stockRows.length === 0 && "Stock Analyzer database mein Closing Stock data nahi mila (ya server slow tha)."}
+            {stockRows.length === 0 && "Stock Analyzer database mein Closing Stock data nahi mila."}
           </p>
-          <button
-            onClick={() => loadAllData(true)}
-            disabled={isRefreshing}
-            className="mt-4 inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold cursor-pointer"
-          >
-            <RefreshCw size={14} className={isRefreshing ? "animate-spin" : ""} />
-            {isRefreshing ? "Syncing..." : "Retry Sync DB"}
-          </button>
         </div>
       ) : (
         <>
           {/* Filter Bar */}
-          <div className="bg-white/75 dark:bg-slate-800/75 backdrop-blur-xl rounded-2xl border border-white/80 dark:border-slate-700 p-4 mb-6 shadow-sm grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 lg:grid-cols-7 gap-3 relative z-30">
+          <div className="bg-white/75 dark:bg-slate-800/75 backdrop-blur-xl rounded-2xl border border-white/80 dark:border-slate-700 p-4 mb-6 shadow-sm grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 relative z-30">
             <StoreMultiSelect
               options={storeList}
               selected={selectedStores}
               onChange={setSelectedStores}
             />
-
-            <div>
-              <label className="text-xs font-medium text-gray-500 dark:text-gray-400 mb-1 block">
-                Category
-              </label>
-              <select
-                value={selectedCategory}
-                onChange={(e) => setSelectedCategory(e.target.value)}
-                className="w-full rounded-xl bg-white dark:bg-slate-900 border border-gray-200 dark:border-slate-700 px-3 py-2 text-xs font-medium text-gray-900 dark:text-white outline-none"
-              >
-                <option value="ALL">All Categories ({categoryList.length})</option>
-                {categoryList.map((cat) => (
-                  <option key={cat} value={cat}>{cat}</option>
-                ))}
-              </select>
-            </div>
 
             <div>
               <label className="text-xs font-medium text-gray-500 dark:text-gray-400 mb-1 block">
