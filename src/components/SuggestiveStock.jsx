@@ -214,11 +214,11 @@ export default function SuggestiveStock({ onBack }) {
     try {
       // Instant local IndexedDB cache on open; manual Sync DB forces fresh Cloud pull
       const [localSales, localStock] = await Promise.all([
-        withTimeout(manual ? syncDeadStockFromCloud() : loadDeadStockSalesData(), 25000, "Sales DB").catch((e) => {
+        withTimeout(manual ? syncDeadStockFromCloud() : loadDeadStockSalesData(), 60000, "Sales DB").catch((e) => {
           console.warn("Sales DB load issue:", e);
           return [];
         }),
-        withTimeout(manual ? syncStockFromCloudToCache() : loadCachedStockData(), 25000, "Stock DB").catch((e) => {
+        withTimeout(manual ? syncStockFromCloudToCache() : loadCachedStockData(), 60000, "Stock DB").catch((e) => {
           console.warn("Stock DB load issue:", e);
           return [];
         }),
@@ -688,8 +688,16 @@ export default function SuggestiveStock({ onBack }) {
           </h3>
           <p className="text-xs text-gray-600 dark:text-gray-300">
             {salesRows.length === 0 && "Dead Stock / Best Sellers database mein item-wise sales data nahi mila. "}
-            {stockRows.length === 0 && "Stock Analyzer database mein Closing Stock data nahi mila."}
+            {stockRows.length === 0 && "Stock Analyzer database mein Closing Stock data nahi mila (ya server slow tha)."}
           </p>
+          <button
+            onClick={() => loadAllData(true)}
+            disabled={isRefreshing}
+            className="mt-4 inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold cursor-pointer"
+          >
+            <RefreshCw size={14} className={isRefreshing ? "animate-spin" : ""} />
+            {isRefreshing ? "Syncing..." : "Retry Sync DB"}
+          </button>
         </div>
       ) : (
         <>
