@@ -264,8 +264,9 @@ export default function SuggestiveStock({ onBack }) {
       return { storeList: [], stockMap: new Map(), salesByStore: new Map(), latestSalesDate: null, effectiveDays: 60 };
     }
 
-    // 1. Build Closing Stock map: storeKey -> itemCode -> { stock, damageStock, desc, category }
+    // 1. Build Closing Stock map: storeKey -> itemCode -> { stock, damageStock, desc, category, gender }
     const stockMap = new Map();
+    const codeToGender = new Map();
     const storeNamesSet = new Set();
 
     for (const r of stockRows) {
@@ -278,8 +279,12 @@ export default function SuggestiveStock({ onBack }) {
       if (!code || code === "UNKNOWN") continue;
 
       const desc = r.description && r.description !== "Unknown" ? r.description : r.item;
-      const category = r.mainProduct && r.mainProduct !== "Unknown" ? r.mainProduct : r.gender || "";
+      const gender = r.gender && r.gender !== "Unknown" ? String(r.gender).trim() : "";
+      const category = r.mainProduct && r.mainProduct !== "Unknown" ? r.mainProduct : gender || "";
       if (isExchangeOrScrap(category, desc)) continue;
+      if (gender && !codeToGender.has(code)) {
+        codeToGender.set(code, gender);
+      }
 
       if (!stockMap.has(store)) stockMap.set(store, new Map());
       const storeItems = stockMap.get(store);
@@ -290,6 +295,7 @@ export default function SuggestiveStock({ onBack }) {
           damageStock: 0,
           desc,
           category,
+          gender,
         });
       }
 
@@ -381,6 +387,7 @@ export default function SuggestiveStock({ onBack }) {
       salesByStore,
       latestSalesDate: maxDate,
       effectiveDays: calcDays,
+      codeToGender,
     };
   }, [salesRows, stockRows, windowDays]);
 
@@ -389,16 +396,9 @@ export default function SuggestiveStock({ onBack }) {
   // Lightweight filter/sort pass: runs on filter/search changes without rebuilding maps
   const categoryList = useMemo(() => {
     const cats = new Set();
-    for (const storeSalesMap of preparedBase.salesByStore.values()) {
-      for (const item of storeSalesMap.values()) {
-        const c = String(item.category || "").trim();
-        if (c) cats.add(c);
-      }
-    }
-    for (const storeStockMap of preparedBase.stockMap.values()) {
-      for (const item of storeStockMap.values()) {
-        const c = String(item.category || "").trim();
-        if (c) cats.add(c);
+    if (preparedBase.codeToGender) {
+      for (const g of preparedBase.codeToGender.values()) {
+        if (g) cats.add(g);
       }
     }
     return Array.from(cats).sort((a, b) => a.localeCompare(b));
@@ -432,8 +432,9 @@ export default function SuggestiveStock({ onBack }) {
 
         const desc = item.desc || stockInfo?.desc || item.code;
         const category = item.category || stockInfo?.category || "General";
+        const gender = stockInfo?.gender || preparedBase.codeToGender?.get(item.code) || "";
 
-        if (selectedCategory !== "ALL" && category.trim().toUpperCase() !== selectedCategory.trim().toUpperCase()) {
+        if (selectedCategory !== "ALL" && gender.trim().toUpperCase() !== selectedCategory.trim().toUpperCase()) {
           continue;
         }
 
