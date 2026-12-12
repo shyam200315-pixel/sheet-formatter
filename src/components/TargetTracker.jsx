@@ -159,6 +159,7 @@ export default function TargetTracker({ onBack, storeTargetsMap = {} }) {
   const [selectedQuarter, setSelectedQuarter] = useState(() => getIndianFYQuarterInfo(currentYm).startYm);
   const [selectedHalf, setSelectedHalf] = useState(() => getHalfYearStart(currentYm));
   const [selectedMonth, setSelectedMonth] = useState(() => currentYm);
+  const [stateFilter, setStateFilter] = useState("ALL"); // 'ALL' | 'MH' | 'MP'
   const [activeSubTab, setActiveSubTab] = useState("consolidated"); // 'consolidated' | 'breakup'
 
   const [isSyncing, setIsSyncing] = useState(false);
@@ -231,6 +232,12 @@ export default function TargetTracker({ onBack, storeTargetsMap = {} }) {
   }, [periodMode, selectedQuarter, selectedHalf, selectedMonth, currentYm]);
 
   const allStores = useMemo(() => getAllStoresList(monthlyData), [monthlyData]);
+
+  const filteredStores = useMemo(() => {
+    if (stateFilter === "MH") return allStores.filter((s) => s.toUpperCase().startsWith("WMH"));
+    if (stateFilter === "MP") return allStores.filter((s) => s.toUpperCase().startsWith("WMP"));
+    return allStores;
+  }, [allStores, stateFilter]);
 
   // Sync live sales achievement from App Historical DB
   const syncFromAppSales = useCallback(async (silent = false) => {
@@ -527,9 +534,9 @@ export default function TargetTracker({ onBack, storeTargetsMap = {} }) {
     toast.success("Updated!");
   };
 
-  // Compute Consolidated & Breakup rows for activeMonths
+  // Compute Consolidated & Breakup rows for activeMonths & stateFilter
   const { consolidatedRows, breakupRows, totals } = useMemo(() => {
-    const bRows = allStores.map((store) => {
+    const bRows = filteredStores.map((store) => {
       let sumTarget = 0;
       let sumAch = 0;
       const months = {};
@@ -574,7 +581,7 @@ export default function TargetTracker({ onBack, storeTargetsMap = {} }) {
         achieved100Count
       }
     };
-  }, [allStores, activeMonths, monthlyData]);
+  }, [filteredStores, activeMonths, monthlyData]);
 
   // Exact Ditto Excel Export (2 sheets: Consolidated + Month-Wise Breakup)
   const handleDownloadExactExcel = async () => {
@@ -674,8 +681,14 @@ export default function TargetTracker({ onBack, storeTargetsMap = {} }) {
 
       const lastDataRow1 = consolidatedRows.length + 1;
       const totalRowIdx1 = lastDataRow1 + 1;
+      const totalRowLabel =
+        stateFilter === "MH"
+          ? "TOTAL (MAHARASHTRA)"
+          : stateFilter === "MP"
+          ? "TOTAL (MADHYA PRADESH)"
+          : "TOTAL (ALL STORES)";
       const totalRow1 = ws1.addRow([
-        "TOTAL (ALL STORES)",
+        totalRowLabel,
         { formula: `SUM(B2:B${lastDataRow1})` },
         { formula: `SUM(C2:C${lastDataRow1})` },
         { formula: `B${totalRowIdx1}-C${totalRowIdx1}` },
@@ -848,7 +861,8 @@ export default function TargetTracker({ onBack, storeTargetsMap = {} }) {
       } else {
         fileTag = getHalfYearLabel(selectedHalf).replace(/[()•]/g, "").replace(/\s+-\s+/g, "-").replace(/\s+/g, "_").replace(/_+$/, "");
       }
-      const fileName = `Target_vs_Achievement_${fileTag}.xlsx`;
+      const stateTag = stateFilter === "MH" ? "_Maharashtra" : stateFilter === "MP" ? "_Madhya_Pradesh" : "";
+      const fileName = `Target_vs_Achievement_${fileTag}${stateTag}.xlsx`;
       saveAs(blob, fileName);
       toast.success(`Downloaded: ${fileName}`);
     } catch (err) {
@@ -1013,6 +1027,28 @@ export default function TargetTracker({ onBack, storeTargetsMap = {} }) {
               ))}
             </select>
           )}
+
+          {/* State Filter */}
+          <div className="flex items-center gap-1 ml-0 sm:ml-2 pl-0 sm:pl-2 sm:border-l border-slate-200 dark:border-slate-700">
+            <span className="text-xs font-semibold text-slate-500 dark:text-slate-400 mr-1">State:</span>
+            {[
+              { id: "ALL", label: "All" },
+              { id: "MH", label: "Maharashtra" },
+              { id: "MP", label: "Madhya Pradesh" }
+            ].map((st) => (
+              <button
+                key={st.id}
+                onClick={() => setStateFilter(st.id)}
+                className={`px-2.5 py-1.5 text-xs font-semibold rounded-xl border transition-all cursor-pointer ${
+                  stateFilter === st.id
+                    ? "bg-emerald-600 text-white border-emerald-600 shadow-xs"
+                    : "bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-emerald-400"
+                }`}
+              >
+                {st.label}
+              </button>
+            ))}
+          </div>
         </div>
 
         {/* Sheet View Tabs */}
@@ -1067,7 +1103,7 @@ export default function TargetTracker({ onBack, storeTargetsMap = {} }) {
               {(totals.pct * 100).toFixed(1)}%
             </span>
             <span className="text-[11px] font-medium text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/50 px-2 py-0.5 rounded-lg">
-              {totals.achieved100Count}/{allStores.length} ≥100%
+              {totals.achieved100Count}/{filteredStores.length} ≥100%
             </span>
           </div>
         </div>
@@ -1143,7 +1179,9 @@ export default function TargetTracker({ onBack, storeTargetsMap = {} }) {
                   </tr>
                 ))}
                 <tr className="bg-[#D9E1F2] dark:bg-indigo-950/60 font-bold text-slate-900 dark:text-white border-t-2 border-[#1F4E78]">
-                  <td className="px-4 py-3">TOTAL (ALL STORES)</td>
+                  <td className="px-4 py-3">
+                    {stateFilter === "MH" ? "TOTAL (MAHARASHTRA)" : stateFilter === "MP" ? "TOTAL (MADHYA PRADESH)" : "TOTAL (ALL STORES)"}
+                  </td>
                   <td className="px-4 py-3 text-right font-mono">₹{totals.target.toLocaleString("en-IN")}</td>
                   <td className="px-4 py-3 text-right font-mono">₹{totals.achievement.toLocaleString("en-IN")}</td>
                   <td className="px-4 py-3 text-right font-mono">
