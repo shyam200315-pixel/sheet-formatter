@@ -202,9 +202,9 @@ export default function TargetTracker({ onBack, storeTargetsMap = {} }) {
       setMonthlyData((prev) => {
         const next = { ...prev };
         syncedMonths.forEach((ym) => {
-          // For seeded closed months (2026-10, 2026-11), only overwrite if user hasn't seeded or if app has more data;
-          // for 2026-12 and future months (2027+), auto-update from live app sales!
-          const isFutureOrActive = ym >= "2026-12";
+          // For Jul-Sep 2026 (where seed achievement is 0) and Dec 2026+ (active/future months),
+          // auto-sync live achievements from App Historical DB!
+          const isFutureOrActive = ym >= "2026-12" || ym <= "2026-09";
           const existingMonth = next[ym] ? { ...next[ym] } : {};
           let changed = false;
 
@@ -214,9 +214,9 @@ export default function TargetTracker({ onBack, storeTargetsMap = {} }) {
               target: storeTargetsMap[store] || 0,
               achievement: 0
             };
-            if (isFutureOrActive || !next[ym]) {
-              // Update if live app sales exceed seeded (for Dec 11+) or if month is brand new
-              if (ym > "2026-12" || !next[ym] || roundedAmt > (curEntry.achievement || 0)) {
+            if (isFutureOrActive || !next[ym] || !curEntry.achievement) {
+              // Update if live app sales exceed current (for Dec 11+ or Jul-Sep) or if month is brand new
+              if (ym > "2026-12" || ym <= "2026-09" || !next[ym] || roundedAmt > (curEntry.achievement || 0)) {
                 existingMonth[store] = {
                   ...curEntry,
                   target: curEntry.target || storeTargetsMap[store] || 0,
