@@ -26,7 +26,7 @@ import {
 import TargetUpdateModal from "./components/TargetUpdateModal";
 import { getLocalStoreTargets, calculateGrandTotalTarget, saveLocalStoreTargets } from "./targetManager";
 import { loadTargetsFromCloud, subscribeToTargetUpdates } from "./firebaseConfig";
-import { Lock, Wallet, FileCheck, Sliders, BarChart3, Star } from 'lucide-react';
+import { Lock, Wallet, FileCheck, Sliders, BarChart3, Star, Target } from 'lucide-react';
 
 const DashboardView = lazy(() => import("./components/DashboardView"));
 const OrderProcessing = lazy(() => import("./components/OrderProcessing"));
@@ -46,6 +46,7 @@ const StoreCashAnalyzer = lazy(() => import("./components/StoreCashAnalyzer"));
 const WooqerReports = lazy(() => import("./components/WooqerReports"));
 const LoyaltyAudit = lazy(() => import("./components/LoyaltyAudit"));
 const StoreKPIAnalytics = lazy(() => import("./components/StoreKPIAnalytics"));
+const TargetTracker = lazy(() => import("./components/TargetTracker"));
 
 const TOOLS = [
   {
@@ -67,6 +68,16 @@ const TOOLS = [
     color: "bg-blue-100",
     borderColor: "border-blue-200",
     hoverBorder: "hover:border-blue-400"
+  },
+  {
+    id: "target-tracker",
+    category: "Sales",
+    title: "Target vs Achievement Tracker",
+    description: "Monthly, Quarterly & Half-Yearly (6M) store targets & achievement with live app sync and exact Excel export.",
+    icon: <Target className="w-8 h-8 text-indigo-600" />,
+    color: "bg-indigo-100",
+    borderColor: "border-indigo-200",
+    hoverBorder: "hover:border-indigo-400"
   },
   {
     id: "wooqer-reports",
@@ -350,6 +361,7 @@ export default function App() {
     const DOCK_LABELS = {
       'home': 'Home Workspace',
       'store-kpi': 'Store KPI Hub',
+      'target-tracker': 'Target vs Achievement',
       'store-cash': 'Store Cash Analyzer',
       'institutional': 'Institutional Checker',
       'validator': 'Daily Sales Report',
@@ -378,7 +390,7 @@ export default function App() {
         e.stopPropagation();
 
         const dockIds = [
-          'home', 'store-kpi', 'store-cash', 'institutional', 'validator', 
+          'home', 'store-kpi', 'target-tracker', 'store-cash', 'institutional', 'validator', 
           'dead-stock', 'storage-manager', 'best-sellers', 'orders', 'generator', 
           'stock', 'inward-tracker', 'mrp', 'quotation', 'secret'
         ];
@@ -1169,6 +1181,13 @@ export default function App() {
           {visitedTabs.has("store-kpi") && (
             <div className={activeTab === "store-kpi" ? "w-full block" : "hidden"}>
               <StoreKPIAnalytics onBack={() => setActiveTab("home")} storeTargetsMap={storeTargetsMap} />
+            </div>
+          )}
+
+          {/* Target vs Achievement Tracker */}
+          {visitedTabs.has("target-tracker") && (
+            <div className={activeTab === "target-tracker" ? "w-full block" : "hidden"}>
+              <TargetTracker onBack={() => setActiveTab("home")} storeTargetsMap={storeTargetsMap} />
             </div>
           )}
           </Suspense>
