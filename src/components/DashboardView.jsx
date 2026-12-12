@@ -118,7 +118,6 @@ export default function DashboardView({
   const [showTargetSettings, setShowTargetSettings] = useState(false);
   const [scrapValue, setScrapValue] = useState(null);
   const [mpScrapValue, setMpScrapValue] = useState(null);
-  const [mpDamageValue, setMpDamageValue] = useState(null);
   const [isUploadingScrap, setIsUploadingScrap] = useState(false);
   const [isLoadingScrap, setIsLoadingScrap] = useState(true);
 
@@ -131,12 +130,10 @@ export default function DashboardView({
         if (!Array.isArray(records) || records.length === 0) {
           setScrapValue(null);
           setMpScrapValue(null);
-          setMpDamageValue(null);
           return;
         }
         let totalScrap = 0;
         let mpScrap = 0;
-        let mpDamage = 0;
         for (const row of records) {
           const branchName = String(row.branch || "").trim().toUpperCase();
           if (
@@ -149,19 +146,12 @@ export default function DashboardView({
           ) {
             continue;
           }
-          const isMpBranch = branchName.includes("WMP");
-          if (isMpBranch) {
-            const dmg = Number(row.damageStock);
-            if (!isNaN(dmg) && dmg > 0) {
-              mpDamage += dmg;
-            }
-          }
           const mainProduct = String(row.mainProduct || "").trim().toUpperCase();
           if (mainProduct === "SCRAP") {
             const stock = Number(row.stock);
             if (!isNaN(stock)) {
               totalScrap += stock;
-              if (isMpBranch) {
+              if (branchName.includes("WMP")) {
                 mpScrap += stock;
               }
             }
@@ -169,7 +159,6 @@ export default function DashboardView({
         }
         setScrapValue(totalScrap);
         setMpScrapValue(mpScrap);
-        setMpDamageValue(mpDamage);
       } catch (err) {
         console.warn("Auto-load scrap from DB failed:", err);
       } finally {
@@ -226,7 +215,6 @@ export default function DashboardView({
         let closingStockColIdx = -1;
         let mainProductColIdx = -1;
         let branchNameColIdx = -1;
-        let damageStockColIdx = -1;
         let dataStartIndex = 0;
 
         for (let i = 0; i < Math.min(20, jsonData.length); i++) {
@@ -235,10 +223,6 @@ export default function DashboardView({
           closingStockColIdx = row.findIndex(cell => String(cell).trim().toUpperCase() === "CLOSING STOCK");
           mainProductColIdx = row.findIndex(cell => String(cell).trim().toUpperCase() === "MAIN PRODUCT");
           branchNameColIdx = row.findIndex(cell => String(cell).trim().toUpperCase() === "BRANCH NAME");
-          damageStockColIdx = row.findIndex(cell => {
-            const s = String(cell).trim().toUpperCase();
-            return s === "DAMAGE STOCK" || s === "DAMAGE" || s === "DAMAGE QTY";
-          });
           
           if (closingStockColIdx !== -1 && mainProductColIdx !== -1) {
             dataStartIndex = i + 1;
@@ -252,25 +236,19 @@ export default function DashboardView({
 
         let totalScrap = 0;
         let mpScrap = 0;
-        let mpDamage = 0;
         for (let i = dataStartIndex; i < jsonData.length; i++) {
           const row = jsonData[i];
           if (!row) continue;
-          const branchName = branchNameColIdx !== -1 ? String(row[branchNameColIdx] || "").trim().toUpperCase() : "";
-          const isMpBranch = branchName.includes("WMP");
-          if (isMpBranch && damageStockColIdx !== -1) {
-            const dmg = Number(row[damageStockColIdx]);
-            if (!isNaN(dmg) && dmg > 0) {
-              mpDamage += dmg;
-            }
-          }
           const mainProduct = String(row[mainProductColIdx] || "").trim().toUpperCase();
           if (mainProduct === "SCRAP") {
             const stock = Number(row[closingStockColIdx]);
             if (!isNaN(stock)) {
               totalScrap += stock;
-              if (isMpBranch) {
-                mpScrap += stock;
+              if (branchNameColIdx !== -1) {
+                const branchName = String(row[branchNameColIdx] || "").trim().toUpperCase();
+                if (branchName.includes("WMP")) {
+                  mpScrap += stock;
+                }
               }
             }
           }
@@ -278,7 +256,6 @@ export default function DashboardView({
 
         setScrapValue(totalScrap);
         setMpScrapValue(mpScrap);
-        if (damageStockColIdx !== -1) setMpDamageValue(mpDamage);
         toast.success("Closing stock parsed successfully!");
       } catch (err) {
         console.error(err);
@@ -714,9 +691,6 @@ export default function DashboardView({
     if (mpScrapValue !== null) {
       output += `• *Scrap Items:* ${fmt(mpScrapValue)}\n`;
     }
-    if (mpDamageValue !== null) {
-      output += `• *Damage Stock (MP):* ${fmt(mpDamageValue)}\n`;
-    }
 
     output += `\n*STORES BELOW 5K*\n`;
     if (below5kNonZero.length === 0) {
@@ -727,7 +701,7 @@ export default function DashboardView({
       }
     }
     return output;
-  }, [todayStr, mpMetrics, totalDays, today, mpScrapValue, mpDamageValue]);
+  }, [todayStr, mpMetrics, totalDays, today, mpScrapValue]);
 
   const copyToClipboard = () => {
     navigator.clipboard.writeText(formattedOutputText);
