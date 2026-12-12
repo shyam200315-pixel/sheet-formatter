@@ -52,7 +52,7 @@ export default function HistoricalSales() {
       }
     } catch (e) {}
     return TARGET_SEED_DATA;
-  }, [rawData]);
+  }, [dbData]);
   const [indexedData, setIndexedData] = useState(null);
   const [globalInsights, setGlobalInsights] = useState(null);
   const [fileGroups, setFileGroups] = useState([]);
