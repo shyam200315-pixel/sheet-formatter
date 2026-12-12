@@ -20,10 +20,12 @@ import {
   loadDeadStockSalesData,
   syncDeadStockFromCloud,
   subscribeToDeadStockUpdates,
+  loadCachedStockData,
+  syncStockFromCloudToCache,
   normalizeStoreName,
   parseBillDate,
 } from "../helpers";
-import { loadStockFromCloud, subscribeToStockUpdates } from "../firebaseConfig";
+import { subscribeToStockUpdates } from "../firebaseConfig";
 
 function StoreMultiSelect({ options, selected, onChange }) {
   const [isOpen, setIsOpen] = useState(false);
@@ -210,25 +212,35 @@ export default function SuggestiveStock({ onBack }) {
     else setIsLoading(true);
     setLoadTimedOut(false);
     try {
-      // loadDeadStockSalesData already falls back to Cloud if IndexedDB is empty — no duplicate cloud call needed
-      const [localSales, cloudStock] = await Promise.all([
-        withTimeout(loadDeadStockSalesData(), 25000, "Sales DB").catch((e) => {
+      // Instant local IndexedDB cache on open; manual Sync DB forces fresh Cloud pull
+      const [localSales, localStock] = await Promise.all([
+        withTimeout(manual ? syncDeadStockFromCloud() : loadDeadStockSalesData(), 25000, "Sales DB").catch((e) => {
           console.warn("Sales DB load issue:", e);
           return [];
         }),
-        withTimeout(loadStockFromCloud(), 25000, "Stock DB").catch((e) => {
+        withTimeout(manual ? syncStockFromCloudToCache() : loadCachedStockData(), 25000, "Stock DB").catch((e) => {
           console.warn("Stock DB load issue:", e);
           return [];
         }),
       ]);
 
       const resolvedSales = Array.isArray(localSales) ? localSales : [];
-      const resolvedStock = Array.isArray(cloudStock) ? cloudStock : [];
+      const resolvedStock = Array.isArray(localStock) ? localStock : [];
 
       setSalesRows(resolvedSales);
       setStockRows(resolvedStock);
       setLastSyncedAt(new Date());
       if (manual) toast.success("Sales & Closing Stock synced!");
+
+      // Background silent refresh for Stock DB when opened from cache
+      if (!manual && resolvedStock.length > 0) {
+        syncStockFromCloudToCache().then((freshStock) => {
+          if (Array.isArray(freshStock) && freshStock.length > 0) {
+            setStockRows(freshStock);
+            setLastSyncedAt(new Date());
+          }
+        }).catch(() => {});
+      }
     } catch (err) {
       console.error("SuggestiveStock load error:", err);
       setLoadTimedOut(true);
@@ -248,8 +260,8 @@ export default function SuggestiveStock({ onBack }) {
       if (Array.isArray(fresh)) setSalesRows(fresh);
     });
     const unsubStock = subscribeToStockUpdates(async () => {
-      const fresh = await loadStockFromCloud();
-      if (Array.isArray(fresh)) setStockRows(fresh);
+      const fresh = await syncStockFromCloudToCache();
+      if (Array.isArray(fresh) && fresh.length > 0) setStockRows(fresh);
     });
 
     return () => {

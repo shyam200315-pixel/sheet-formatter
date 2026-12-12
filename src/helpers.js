@@ -371,7 +371,8 @@ import {
   deleteLoyaltyFileFromCloud,
   deleteLoyaltyDateFromCloud,
   subscribeToLoyaltyUpdates,
-  getCloudStorageStats
+  getCloudStorageStats,
+  loadStockFromCloud
 } from "./firebaseConfig";
 export { 
   deleteFileFromCloud, 
@@ -967,6 +968,52 @@ export async function syncDeadStockFromCloud() {
   } catch (err) {
     console.warn("syncDeadStockFromCloud warning:", err);
     throw err;
+  }
+}
+
+/**
+ * Load Closing Stock data (Local-First: instant IndexedDB cache with Cloud fallback)
+ */
+export async function loadCachedStockData() {
+  try {
+    const db = await getDB();
+    const localData = await new Promise((resolve, reject) => {
+      const tx = db.transaction('deadStockSalesData', 'readonly');
+      const store = tx.objectStore('deadStockSalesData');
+      const req = store.get('stock_closing_cache');
+      req.onsuccess = () => resolve(req.result || null);
+      req.onerror = () => reject(req.error);
+    });
+    if (localData && Array.isArray(localData) && localData.length > 0) {
+      return localData;
+    }
+    return await syncStockFromCloudToCache();
+  } catch (err) {
+    console.warn("loadCachedStockData warning:", err);
+    return await loadStockFromCloud();
+  }
+}
+
+/**
+ * Pull latest Closing Stock from Cloud and update local IndexedDB cache
+ */
+export async function syncStockFromCloudToCache() {
+  try {
+    const cloudData = await loadStockFromCloud();
+    if (cloudData && Array.isArray(cloudData) && cloudData.length > 0) {
+      const db = await getDB();
+      await new Promise((resolve, reject) => {
+        const tx = db.transaction('deadStockSalesData', 'readwrite');
+        const store = tx.objectStore('deadStockSalesData');
+        const req = store.put(cloudData, 'stock_closing_cache');
+        req.onsuccess = () => resolve();
+        req.onerror = () => reject(req.error);
+      });
+    }
+    return Array.isArray(cloudData) ? cloudData : [];
+  } catch (err) {
+    console.warn("syncStockFromCloudToCache warning:", err);
+    return [];
   }
 }
 
