@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { 
   Home, 
   Calculator, 
@@ -39,39 +39,65 @@ const DOCK_ITEMS = [
 ];
 
 export default function MacDock({ activeTab, setActiveTab }) {
-  return (
-    <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-50 w-[calc(100%-2rem)] sm:w-auto max-w-full px-2 sm:px-0">
-      <div className="macos-dock flex items-center justify-center gap-1 sm:gap-2 px-2 sm:px-4 py-2 sm:py-3 bg-white/60 dark:bg-slate-800/60 backdrop-blur-xl border border-white/40 dark:border-white/10 shadow-2xl rounded-2xl overflow-x-auto scrollbar-hide">
-        {DOCK_ITEMS.map((item) => {
-          const Icon = item.icon;
-          const isActive = activeTab === item.id;
+  const [hoveredTooltip, setHoveredTooltip] = useState(null);
 
-          return (
-            <div key={item.id} className="relative flex flex-col items-center group shrink-0">
-              <button
-                onClick={() => setActiveTab(item.id)}
-                className={`relative w-10 h-10 sm:w-12 sm:h-12 rounded-xl flex items-center justify-center transition-all duration-200 z-10 cursor-pointer
-                  ${isActive 
-                    ? 'bg-white dark:bg-slate-900 shadow-md ring-1 ring-slate-200/50 dark:ring-slate-600/50 scale-110' 
-                    : 'bg-transparent hover:bg-white/50 dark:hover:bg-white/10 hover:scale-110'
-                  }`}
-              >
-                <Icon size={20} className={`sm:w-6 sm:h-6 ${item.color}`} />
-              </button>
-              
-              {/* Tooltip - hidden on mobile */}
-              <div className="absolute -top-10 opacity-0 group-hover:opacity-100 transition-opacity bg-slate-800 text-white text-xs py-1 px-2 rounded-md pointer-events-none whitespace-nowrap z-20 shadow-lg hidden sm:block">
-                {item.label}
+  const handleMouseEnter = (e, label) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    setHoveredTooltip({
+      label,
+      x: rect.left + rect.width / 2,
+      y: rect.top - 10,
+    });
+  };
+
+  return (
+    <>
+      {/* Floating Tooltip rendered outside overflow-x-auto so it is never clipped */}
+      {hoveredTooltip && (
+        <div
+          style={{ left: `${hoveredTooltip.x}px`, top: `${hoveredTooltip.y}px` }}
+          className="fixed -translate-x-1/2 -translate-y-full z-[60] pointer-events-none"
+        >
+          <div className="relative bg-slate-900 dark:bg-slate-950 text-white text-xs font-semibold py-1.5 px-3 rounded-lg shadow-xl border border-slate-700/80 whitespace-nowrap">
+            {hoveredTooltip.label}
+            <div className="absolute left-1/2 -translate-x-1/2 top-full w-0 h-0 border-x-[5px] border-x-transparent border-t-[5px] border-t-slate-900 dark:border-t-slate-950" />
+          </div>
+        </div>
+      )}
+
+      <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-50 w-[calc(100%-2rem)] sm:w-auto max-w-full px-2 sm:px-0">
+        <div className="macos-dock flex items-center justify-center gap-1 sm:gap-2 px-2 sm:px-4 py-2 sm:py-3 bg-white/60 dark:bg-slate-800/60 backdrop-blur-xl border border-white/40 dark:border-white/10 shadow-2xl rounded-2xl overflow-x-auto scrollbar-hide">
+          {DOCK_ITEMS.map((item) => {
+            const Icon = item.icon;
+            const isActive = activeTab === item.id;
+
+            return (
+              <div key={item.id} className="relative flex flex-col items-center group shrink-0">
+                <button
+                  onClick={() => setActiveTab(item.id)}
+                  onMouseEnter={(e) => handleMouseEnter(e, item.label)}
+                  onMouseLeave={() => setHoveredTooltip(null)}
+                  onFocus={(e) => handleMouseEnter(e, item.label)}
+                  onBlur={() => setHoveredTooltip(null)}
+                  aria-label={item.label}
+                  className={`relative w-10 h-10 sm:w-12 sm:h-12 rounded-xl flex items-center justify-center transition-all duration-200 z-10 cursor-pointer
+                    ${isActive 
+                      ? 'bg-white dark:bg-slate-900 shadow-md ring-1 ring-slate-200/50 dark:ring-slate-600/50 scale-110' 
+                      : 'bg-transparent hover:bg-white/50 dark:hover:bg-white/10 hover:scale-110'
+                    }`}
+                >
+                  <Icon size={20} className={`sm:w-6 sm:h-6 ${item.color}`} />
+                </button>
+                
+                {/* Active Indicator (Pill) */}
+                {isActive && (
+                  <div className="absolute -bottom-1 sm:-bottom-1.5 w-3 sm:w-4 h-0.5 sm:h-1 bg-slate-800 dark:bg-white rounded-full" />
+                )}
               </div>
-              
-              {/* Active Indicator (Pill) */}
-              {isActive && (
-                <div className="absolute -bottom-1 sm:-bottom-1.5 w-3 sm:w-4 h-0.5 sm:h-1 bg-slate-800 dark:bg-white rounded-full" />
-              )}
-            </div>
-          );
-        })}
+            );
+          })}
+        </div>
       </div>
-    </div>
+    </>
   );
 }
