@@ -1,6 +1,8 @@
 import React, { useState, useMemo, useEffect, useCallback } from "react";
+import PasswordLockScreen from "./PasswordLockScreen";
 import {
   Target,
+  Lock,
   Download,
   RefreshCw,
   Upload,
@@ -86,6 +88,8 @@ function findRowKey(row, candidates) {
 }
 
 export default function TargetTracker({ onBack, storeTargetsMap = {} }) {
+  const [isUnlocked, setIsUnlocked] = useState(false);
+
   const [monthlyData, setMonthlyData] = useState(() => {
     try {
       const saved = localStorage.getItem(STORAGE_KEY);
@@ -731,6 +735,19 @@ export default function TargetTracker({ onBack, storeTargetsMap = {} }) {
     return "bg-rose-100 text-rose-800 dark:bg-rose-950/60 dark:text-rose-300 border-rose-200 dark:border-rose-800";
   };
 
+  if (!isUnlocked) {
+    return (
+      <PasswordLockScreen
+        featureName="Target vs Achievement Tracker"
+        unlockButtonText="Unlock Tracker"
+        accent="indigo"
+        validPassword="shyam"
+        onBack={onBack}
+        onUnlock={() => setIsUnlocked(true)}
+      />
+    );
+  }
+
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-800 dark:text-slate-100 p-4 md:p-6 space-y-6 pb-28">
       {/* Header */}
@@ -785,12 +802,25 @@ export default function TargetTracker({ onBack, storeTargetsMap = {} }) {
 
           {onBack && (
             <button
-              onClick={onBack}
+              onClick={() => {
+                setIsUnlocked(false);
+                onBack();
+              }}
               className="px-3.5 py-2 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 font-medium text-xs rounded-xl transition-all flex items-center gap-1.5 cursor-pointer"
             >
               <ArrowLeft className="w-3.5 h-3.5" /> Home
             </button>
           )}
+
+          <button
+            onClick={() => {
+              setIsUnlocked(false);
+              toast.success("Locked Target Tracker");
+            }}
+            className="px-3.5 py-2 bg-slate-100 dark:bg-slate-800 hover:bg-rose-50 hover:text-rose-600 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 font-medium text-xs rounded-xl transition-all flex items-center gap-1.5 cursor-pointer"
+          >
+            <Lock className="w-3.5 h-3.5" /> Lock
+          </button>
         </div>
       </div>
 
