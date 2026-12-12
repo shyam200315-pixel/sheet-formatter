@@ -290,6 +290,35 @@ export default function TargetTracker({ onBack, storeTargetsMap = {} }) {
     };
   }, [syncFromAppSales]);
 
+  // Auto-sync App Store Targets into current/active month when storeTargetsMap updates
+  useEffect(() => {
+    const entries = Object.entries(storeTargetsMap || {});
+    if (entries.length === 0) return;
+    const now = new Date();
+    const curYm = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+    // Only auto-apply to active/future months (>= 2026-12) where target isn't set yet
+    if (curYm < "2026-12") return;
+    setMonthlyData((prev) => {
+      const next = { ...prev };
+      const mObj = { ...(next[curYm] || {}) };
+      let changed = false;
+      entries.forEach(([store, tgt]) => {
+        const norm = normalizeStoreName(store);
+        const targetNum = Math.round(Number(tgt) || 0);
+        if (!mObj[norm] || (!mObj[norm].target && targetNum > 0)) {
+          mObj[norm] = {
+            ...(mObj[norm] || { achievement: 0 }),
+            target: targetNum
+          };
+          changed = true;
+        }
+      });
+      if (!changed) return prev;
+      next[curYm] = mObj;
+      return next;
+    });
+  }, [storeTargetsMap]);
+
   // Apply App Store Targets to currently selected month
   const handlePullAppTargets = () => {
     const targetMonth = periodMode === "monthly" ? selectedMonth : activeMonths[activeMonths.length - 1];
@@ -473,8 +502,11 @@ export default function TargetTracker({ onBack, storeTargetsMap = {} }) {
           ? "Monthly"
           : "Quarterly";
 
-      // ─── SHEET 1: Quarterly / Half-Yearly / Monthly Consolidated ───
-      const sheet1Name = `${periodWord} Consolidated`;
+      // ─── SHEET 1: Consolidated (Monthly / Quarterly / Half-Yearly) ───
+      const sheet1Name =
+        periodMode === "monthly"
+          ? formatShortMonth(activeMonths[0])
+          : `${periodWord} Consolidated`;
       const ws1 = workbook.addWorksheet(sheet1Name, {
         views: [{ state: "frozen", ySplit: 1, showGridLines: true }]
       });
@@ -581,7 +613,8 @@ export default function TargetTracker({ onBack, storeTargetsMap = {} }) {
         if (colNumber === 5) cell.numFmt = "0.0%";
       });
 
-      // ─── SHEET 2: Month-Wise Breakup ───
+      // ─── SHEET 2: Month-Wise Breakup (Only for Quarterly & Half-Yearly) ───
+      if (periodMode !== "monthly") {
       const ws2 = workbook.addWorksheet("Month-Wise Breakup", {
         views: [{ state: "frozen", xSplit: 1, ySplit: 2, showGridLines: true }]
       });
@@ -712,6 +745,7 @@ export default function TargetTracker({ onBack, storeTargetsMap = {} }) {
           }
         });
       });
+      }
 
       const buffer = await workbook.xlsx.writeBuffer();
       const blob = new Blob([buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
