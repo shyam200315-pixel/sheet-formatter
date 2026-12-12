@@ -146,6 +146,7 @@ export default function SuggestiveStock({ onBack }) {
   const [stockRows, setStockRows] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [loadTimedOut, setLoadTimedOut] = useState(false);
 
   // Filters & Tuning
   const [selectedStores, setSelectedStores] = useState([]); // [] = All Stores
@@ -196,28 +197,42 @@ export default function SuggestiveStock({ onBack }) {
     );
   };
 
+  const withTimeout = (promise, ms = 25000, label = "Request") =>
+    Promise.race([
+      promise,
+      new Promise((_, reject) =>
+        setTimeout(() => reject(new Error(`${label} timed out`)), ms)
+      ),
+    ]);
+
   const loadAllData = async (manual = false) => {
     if (manual) setIsRefreshing(true);
     else setIsLoading(true);
+    setLoadTimedOut(false);
     try {
+      // loadDeadStockSalesData already falls back to Cloud if IndexedDB is empty — no duplicate cloud call needed
       const [localSales, cloudStock] = await Promise.all([
-        loadDeadStockSalesData(),
-        loadStockFromCloud(),
+        withTimeout(loadDeadStockSalesData(), 25000, "Sales DB").catch((e) => {
+          console.warn("Sales DB load issue:", e);
+          return [];
+        }),
+        withTimeout(loadStockFromCloud(), 25000, "Stock DB").catch((e) => {
+          console.warn("Stock DB load issue:", e);
+          return [];
+        }),
       ]);
 
-      let resolvedSales = Array.isArray(localSales) ? localSales : [];
-      if (resolvedSales.length === 0) {
-        const cloudSales = await syncDeadStockFromCloud();
-        if (Array.isArray(cloudSales)) resolvedSales = cloudSales;
-      }
+      const resolvedSales = Array.isArray(localSales) ? localSales : [];
+      const resolvedStock = Array.isArray(cloudStock) ? cloudStock : [];
 
       setSalesRows(resolvedSales);
-      setStockRows(Array.isArray(cloudStock) ? cloudStock : []);
+      setStockRows(resolvedStock);
       setLastSyncedAt(new Date());
       if (manual) toast.success("Sales & Closing Stock synced!");
     } catch (err) {
       console.error("SuggestiveStock load error:", err);
-      toast.error("Failed to load database data.");
+      setLoadTimedOut(true);
+      toast.error("Database load timed out. Please retry.");
     } finally {
       setIsLoading(false);
       setIsRefreshing(false);
