@@ -26,7 +26,7 @@ const DOCK_ITEMS = [
   { id: 'validator', label: 'Daily Sales', icon: Calculator, color: 'text-sky-500' },
   { id: 'store-kpi', label: 'Store KPI Hub', icon: BarChart3, color: 'text-blue-600' },
   { id: 'target-tracker', label: 'Target Tracker', icon: Target, color: 'text-indigo-600' },
-  { id: 'combo-tracker-2027', label: '2027 Combo', icon: Gift, color: 'text-[#1F4E78]' },
+  { id: 'combo-tracker-2027', label: '2027 Combo', icon: Gift, color: 'text-sky-600 dark:text-sky-400' },
   { id: 'loyalty-audit', label: 'Loyalty Audit', icon: ShieldAlert, color: 'text-pink-500' },
   { id: 'storage-manager', label: 'Cloud Storage', icon: Database, color: 'text-indigo-600' },
   { id: 'wooqer-reports', label: 'Wooqer Reports', icon: FileCheck, color: 'text-blue-600' },
@@ -72,7 +72,7 @@ export default function MacDock({ activeTab, setActiveTab }) {
       )}
 
       <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-50 w-[calc(100%-2rem)] sm:w-auto max-w-full px-2 sm:px-0 transform-gpu">
-        <div className="macos-dock flex items-center justify-center gap-1 sm:gap-2 px-2 sm:px-4 py-2 sm:py-3 bg-white/75 dark:bg-slate-800/75 backdrop-blur-md border border-white/40 dark:border-white/10 shadow-2xl rounded-2xl overflow-x-auto scrollbar-hide">
+        <div className="macos-dock flex items-center justify-start lg:justify-center gap-1 sm:gap-2 px-2 sm:px-4 py-2 sm:py-3 bg-white/75 dark:bg-slate-800/75 backdrop-blur-md border border-white/40 dark:border-white/10 shadow-2xl rounded-2xl overflow-x-auto scrollbar-hide">
           {DOCK_ITEMS.map((item) => {
             const Icon = item.icon;
             const isActive = activeTab === item.id;
