@@ -53,9 +53,11 @@ async function saveSapCache(payload) {
     await new Promise((resolve, reject) => {
       const tx = db.transaction("deadStockSalesData", "readwrite");
       const store = tx.objectStore("deadStockSalesData");
-      const req = store.put(payload, SAP_CACHE_KEY);
-      req.onsuccess = () => resolve();
-      req.onerror = () => reject(req.error);
+      store.delete(SAP_CACHE_KEY_V2);
+      store.delete(SAP_CACHE_KEY_V1);
+      store.put(payload, SAP_CACHE_KEY);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
     });
   } catch (e) {
     console.warn("SAP IndexedDB save warning:", e);
