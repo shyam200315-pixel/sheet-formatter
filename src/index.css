@@ -34,7 +34,6 @@
       radial-gradient(var(--border-color) 1px, transparent 1px);
     background-size: 100% 100%, 100% 100%, 100% 100%, 100% 100%, 32px 32px;
     background-position: center, center, center, center, 0 0;
-    background-attachment: fixed;
     color: var(--text-primary);
     font-family: 'Google Sans', 'Roboto', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
     -webkit-font-smoothing: antialiased;
@@ -292,10 +291,10 @@
 
   @keyframes moveStars {
     from {
-      transform: translateY(0);
+      transform: translate3d(0, 0, 0);
     }
     to {
-      transform: translateY(-2000px);
+      transform: translate3d(0, -2000px, 0);
     }
   }
 
