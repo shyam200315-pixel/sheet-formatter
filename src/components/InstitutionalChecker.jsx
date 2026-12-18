@@ -570,7 +570,7 @@ export default function InstitutionalChecker({ onBack }) {
 
   const handleSendRangeToBulk = () => {
     const chosen = rangeMatchedItems.filter((i) => rangeSelectedCodes.includes(i.code));
-    const targetList = chosen.length > 0 ? chosen : rangeMatchedItems.slice(0, 50);
+    const targetList = chosen.length > 0 ? chosen : rangeMatchedItems;
     if (targetList.length === 0) {
       toast.error("No items in this price range.");
       return;
@@ -585,7 +585,7 @@ export default function InstitutionalChecker({ onBack }) {
 
   const handleCopyRangeQuote = () => {
     const chosen = rangeMatchedItems.filter((i) => rangeSelectedCodes.includes(i.code));
-    const targetList = chosen.length > 0 ? chosen : rangeMatchedItems.slice(0, 30);
+    const targetList = chosen.length > 0 ? chosen : rangeMatchedItems;
     if (targetList.length === 0) {
       toast.error("No items to copy.");
       return;
@@ -1322,7 +1322,7 @@ export default function InstitutionalChecker({ onBack }) {
                     className="px-3 py-1.5 bg-white dark:bg-slate-800 hover:bg-slate-100 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200 font-semibold text-xs rounded-xl flex items-center gap-1.5 cursor-pointer shadow-xs"
                   >
                     <Copy className="w-3.5 h-3.5 text-indigo-500" />
-                    {rangeSelectedCodes.length > 0 ? `Copy (${rangeSelectedCodes.length})` : "Copy Top 30"}
+                    {rangeSelectedCodes.length > 0 ? `Copy (${rangeSelectedCodes.length})` : `Copy All (${rangeMatchedItems.length})`}
                   </button>
                   <button
                     type="button"
@@ -1330,7 +1330,7 @@ export default function InstitutionalChecker({ onBack }) {
                     className="px-3.5 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-xs rounded-xl shadow-xs flex items-center gap-1.5 cursor-pointer"
                   >
                     <FileSpreadsheet className="w-3.5 h-3.5" />
-                    {rangeSelectedCodes.length > 0 ? `Bulk Excel (${rangeSelectedCodes.length})` : "Bulk Excel (Top 50)"}
+                    {rangeSelectedCodes.length > 0 ? `Bulk Excel (${rangeSelectedCodes.length})` : `Bulk Excel (${rangeMatchedItems.length})`}
                   </button>
                   <button
                     onClick={() => setShowRangeModal(false)}
