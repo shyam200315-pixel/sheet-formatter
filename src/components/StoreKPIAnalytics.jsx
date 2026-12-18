@@ -1,7 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import PasswordLockScreen from "./PasswordLockScreen";
 import * as XLSX from "xlsx";
-import ExcelJS from "exceljs";
 import { saveAs } from "file-saver";
 import { motion } from "framer-motion";
 import {
@@ -402,6 +401,7 @@ export default function StoreKPIAnalytics({ onBack = null }) {
     }
 
     try {
+      const ExcelJS = (await import("exceljs")).default;
       const wb = new ExcelJS.Workbook();
       const s1 = wb.addWorksheet("Store x Month Sheet");
       const { allMonthsNewestFirst, selectedSummary } = matrix;

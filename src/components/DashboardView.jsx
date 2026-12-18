@@ -19,7 +19,6 @@ import {
   Image as ImageIcon
 } from "lucide-react";
 import * as XLSX from "xlsx";
-import ExcelJS from "exceljs";
 import { saveAs } from "file-saver";
 import { toBlob } from "html-to-image";
 import { motion, AnimatePresence } from "framer-motion";
@@ -835,6 +834,7 @@ export default function DashboardView({
     const weekdays = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
     const monthNames = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
+    const ExcelJS = (await import("exceljs")).default;
     const workbook = new ExcelJS.Workbook();
     const worksheet = workbook.addWorksheet("Weekly Analytics");
 

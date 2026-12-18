@@ -31,7 +31,6 @@ import {
   Clock
 } from "lucide-react";
 import * as XLSX from "xlsx";
-import ExcelJS from "exceljs";
 import { saveAs } from "file-saver";
 import { 
   loadDeadStockSalesData, 
@@ -1113,7 +1112,7 @@ export default function DeadStockAnalyzer({ onBack }) {
   };
 
   // Export Surplus Excel
-  const exportSurplusExcel = () => {
+  const exportSurplusExcel = async () => {
     if (!filteredItems) return;
     const deadItems = filteredItems.filter(i => i.status === "DEAD" && i.surplusQty > 0);
     if (deadItems.length === 0) {
@@ -1121,6 +1120,7 @@ export default function DeadStockAnalyzer({ onBack }) {
       return;
     }
 
+    const ExcelJS = (await import("exceljs")).default;
     const workbook = new ExcelJS.Workbook();
     const sheet = workbook.addWorksheet("Surplus Transfer Advice");
 
@@ -1191,12 +1191,13 @@ export default function DeadStockAnalyzer({ onBack }) {
   };
 
   // Export Order Audit Excel
-  const exportOrderAuditExcel = () => {
+  const exportOrderAuditExcel = async () => {
     if (!auditedOrders || auditedOrders.length === 0) {
       toast.error("No audited order lines to export!");
       return;
     }
 
+    const ExcelJS = (await import("exceljs")).default;
     const workbook = new ExcelJS.Workbook();
     const sheet = workbook.addWorksheet(`Order Requirement Audit (${salesHeaderLabel})`);
 

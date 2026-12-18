@@ -69,8 +69,8 @@ export default function MacDock({ activeTab, setActiveTab }) {
         </div>
       )}
 
-      <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-50 w-[calc(100%-2rem)] sm:w-auto max-w-full px-2 sm:px-0">
-        <div className="macos-dock flex items-center justify-center gap-1 sm:gap-2 px-2 sm:px-4 py-2 sm:py-3 bg-white/60 dark:bg-slate-800/60 backdrop-blur-xl border border-white/40 dark:border-white/10 shadow-2xl rounded-2xl overflow-x-auto scrollbar-hide">
+      <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-50 w-[calc(100%-2rem)] sm:w-auto max-w-full px-2 sm:px-0 transform-gpu">
+        <div className="macos-dock flex items-center justify-center gap-1 sm:gap-2 px-2 sm:px-4 py-2 sm:py-3 bg-white/75 dark:bg-slate-800/75 backdrop-blur-md border border-white/40 dark:border-white/10 shadow-2xl rounded-2xl overflow-x-auto scrollbar-hide">
           {DOCK_ITEMS.map((item) => {
             const Icon = item.icon;
             const isActive = activeTab === item.id;
@@ -84,7 +84,7 @@ export default function MacDock({ activeTab, setActiveTab }) {
                   onFocus={(e) => handleMouseEnter(e, item.label)}
                   onBlur={() => setHoveredTooltip(null)}
                   aria-label={item.label}
-                  className={`relative w-10 h-10 sm:w-12 sm:h-12 rounded-xl flex items-center justify-center transition-all duration-200 z-10 cursor-pointer
+                  className={`relative w-10 h-10 sm:w-12 sm:h-12 rounded-xl flex items-center justify-center transition-transform duration-150 will-change-transform z-10 cursor-pointer
                     ${isActive 
                       ? 'bg-white dark:bg-slate-900 shadow-md ring-1 ring-slate-200/50 dark:ring-slate-600/50 scale-110' 
                       : 'bg-transparent hover:bg-white/50 dark:hover:bg-white/10 hover:scale-110'

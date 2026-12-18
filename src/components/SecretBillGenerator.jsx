@@ -21,7 +21,6 @@ import {
 } from "lucide-react";
 import toast from "react-hot-toast";
 import { toPng } from "html-to-image";
-import { jsPDF } from "jspdf";
 import { getKnownStores, MASTER_STORES } from "../helpers";
 import { PIGEON_LOGO_DATA_URI } from "./pigeonLogoBase64";
 
@@ -353,6 +352,7 @@ export default function SecretBillGenerator({ onBack }) {
       img.src = imgData;
     });
 
+    const { jsPDF } = await import("jspdf");
     const pdf = new jsPDF({
       orientation: "portrait",
       unit: "mm",

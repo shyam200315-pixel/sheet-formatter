@@ -1,5 +1,4 @@
 import * as XLSX from "xlsx";
-import ExcelJS from "exceljs";
 import fileSaver from "file-saver";
 
 const saveAs = fileSaver.saveAs || fileSaver;
@@ -517,6 +516,7 @@ export async function processWooqerFiles(files, customRange = null) {
 
 // Export 1: Full_Q3_Store_Audit_Report.xlsx with 3-Color Scale Conditional Formatting
 export async function exportQ3SummaryReportExcel(summaryRows, targetMetrics) {
+  const ExcelJS = (await import("exceljs")).default;
   const wb = new ExcelJS.Workbook();
   const ws = wb.addWorksheet("Q3 Fixed Target Report");
 
@@ -767,6 +767,7 @@ export async function exportQ3SummaryReportExcel(summaryRows, targetMetrics) {
 
 // Export 2: Master_Store_Tracker_With_Dates.xlsx
 export async function exportMasterStoreTrackerExcel(storeTrackers) {
+  const ExcelJS = (await import("exceljs")).default;
   const wb = new ExcelJS.Workbook();
 
   const storeCodes = Object.keys(storeTrackers).sort();

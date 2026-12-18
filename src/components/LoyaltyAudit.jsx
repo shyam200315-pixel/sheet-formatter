@@ -28,7 +28,6 @@ import {
   ArrowLeft
 } from "lucide-react";
 import toast from "react-hot-toast";
-import ExcelJS from "exceljs";
 import { saveAs } from "file-saver";
 import {
   loadLoyaltyFromCloud,
@@ -412,6 +411,7 @@ export default function LoyaltyAudit({ onBack = null }) {
 
     const toastId = toast.loading("Generating Loyalty Audit Excel Report...");
     try {
+      const ExcelJS = (await import("exceljs")).default;
       const wb = new ExcelJS.Workbook();
       wb.creator = "Stovekraft Retail Audit";
       wb.created = new Date();

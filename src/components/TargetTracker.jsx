@@ -20,7 +20,6 @@ import {
   ArrowLeft
 } from "lucide-react";
 import toast from "react-hot-toast";
-import ExcelJS from "exceljs";
 import { saveAs } from "file-saver";
 import * as XLSX from "xlsx";
 import {
@@ -592,6 +591,7 @@ export default function TargetTracker({ onBack, storeTargetsMap = {} }) {
   // Exact Ditto Excel Export (2 sheets: Consolidated + Month-Wise Breakup)
   const handleDownloadExactExcel = async () => {
     try {
+      const ExcelJS = (await import("exceljs")).default;
       const workbook = new ExcelJS.Workbook();
 
       const periodWord =

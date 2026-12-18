@@ -1,6 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import * as XLSX from 'xlsx';
-import ExcelJS from 'exceljs';
 import { saveAs } from 'file-saver';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Truck, AlertTriangle, CheckCircle, Search, Download, Filter, ChevronRight, ChevronDown, Package, ChevronsUpDown, Sparkles } from 'lucide-react';
@@ -237,6 +236,7 @@ export default function InwardTracker() {
     }
 
     try {
+      const ExcelJS = (await import("exceljs")).default;
       const workbook = new ExcelJS.Workbook();
       
       // Sheet 1: Summary Report

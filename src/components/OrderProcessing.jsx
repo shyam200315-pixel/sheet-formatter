@@ -1,7 +1,6 @@
 import React, { useState } from "react";
 import toast from "react-hot-toast";
 import * as XLSX from "xlsx";
-import ExcelJS from "exceljs";
 import { saveAs } from "file-saver";
 import { Download, AlertCircle, FileSpreadsheet, RefreshCcw, Table2, Database, CheckCircle2, X } from "lucide-react";
 import SimpleFileDropZone from "./SimpleFileDropZone";
@@ -263,6 +262,7 @@ export default function OrderProcessing() {
     if (!filteredData || filteredData.length === 0) return;
 
     try {
+      const ExcelJS = (await import("exceljs")).default;
       const workbook = new ExcelJS.Workbook();
       const worksheet = workbook.addWorksheet("Order_Requirement");
 

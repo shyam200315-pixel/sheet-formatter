@@ -1,6 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import * as XLSX from "xlsx";
-import ExcelJS from "exceljs";
 import { saveAs } from "file-saver";
 import { appendHistoricalData, loadHistoricalData, saveHistoricalData, clearHistoricalData, parseBillDate, findHeaderRowIndex, normalizeStoreName, deleteFileFromCloud, subscribeToCloudUpdates } from "../helpers";
 import { TARGET_SEED_DATA } from "../data/targetTrackerSeed";
@@ -583,6 +582,7 @@ export default function HistoricalSales() {
       return;
     }
 
+    const ExcelJS = (await import("exceljs")).default;
     const workbook = new ExcelJS.Workbook();
     const sheet = workbook.addWorksheet("Monthly Sales");
 

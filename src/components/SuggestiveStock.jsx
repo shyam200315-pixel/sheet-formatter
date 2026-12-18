@@ -1,6 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import toast from "react-hot-toast";
-import ExcelJS from "exceljs";
 import { saveAs } from "file-saver";
 import {
   ArrowLeft,
@@ -464,6 +463,7 @@ export default function SuggestiveStock({ onBack }) {
       return;
     }
 
+    const ExcelJS = (await import("exceljs")).default;
     const workbook = new ExcelJS.Workbook();
     const sheet = workbook.addWorksheet("Suggestive Stock Audit");
 

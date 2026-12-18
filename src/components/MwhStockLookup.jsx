@@ -16,7 +16,6 @@ import {
   Building2
 } from "lucide-react";
 import toast from "react-hot-toast";
-import ExcelJS from "exceljs";
 import { saveAs } from "file-saver";
 import * as XLSX from "xlsx";
 
@@ -135,7 +134,14 @@ export default function MwhStockLookup({ onBack }) {
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedProductHead, setSelectedProductHead] = useState("ALL");
   const [reqViewFilter, setReqViewFilter] = useState("all"); // 'all' | 'available' | 'shortage' | 'zero' | 'threshold'
+  const [sapPage, setSapPage] = useState(1);
+  const PAGE_SIZE = 100;
   const [isExporting, setIsExporting] = useState(false);
+
+  // Reset pagination when filters change
+  useEffect(() => {
+    setSapPage(1);
+  }, [selectedBranch, threshold, compareMode, searchQuery, selectedProductHead]);
 
   // Load cached SAP lookup on mount
   useEffect(() => {
@@ -535,6 +541,7 @@ export default function MwhStockLookup({ onBack }) {
 
     setIsExporting(true);
     try {
+      const ExcelJS = (await import("exceljs")).default;
       const workbook = new ExcelJS.Workbook();
       const threshNum = Math.max(0, Number(threshold) || 0);
       const cleanBranch = selectedBranch.replace(/[^\w]+/g, "_");
@@ -675,6 +682,7 @@ export default function MwhStockLookup({ onBack }) {
 
     setIsExporting(true);
     try {
+      const ExcelJS = (await import("exceljs")).default;
       const workbook = new ExcelJS.Workbook();
       const threshNum = Math.max(0, Number(threshold) || 0);
       const op = compareMode === ">" ? ">" : ">=";
@@ -1408,44 +1416,77 @@ export default function MwhStockLookup({ onBack }) {
             </p>
           </div>
         ) : (
-          <div className="overflow-x-auto max-h-[540px]">
-            <table className="w-full text-xs text-left">
-              <thead className="bg-[#1F3864] text-white font-semibold sticky top-0 z-10">
-                <tr>
-                  <th className="px-3.5 py-2.5 whitespace-nowrap">#</th>
-                  <th className="px-3.5 py-2.5 whitespace-nowrap">Item Code</th>
-                  <th className="px-3.5 py-2.5 whitespace-nowrap">Item Description</th>
-                  <th className="px-3.5 py-2.5 whitespace-nowrap">Product Head</th>
-                  <th className="px-3.5 py-2.5 whitespace-nowrap">Group Name</th>
-                  <th className="px-3.5 py-2.5 text-right whitespace-nowrap">MC Qty</th>
-                  <th className="px-3.5 py-2.5 text-right whitespace-nowrap">{selectedBranch} Qty</th>
-                  <th className="px-3.5 py-2.5 text-right whitespace-nowrap">Total Stock</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                {sapFilteredRows.slice(0, 500).map((it, idx) => (
-                  <tr key={`${it.normCode}-${idx}`} className={idx % 2 === 1 ? "bg-[#F5F7FA] dark:bg-slate-800/30" : ""}>
-                    <td className="px-3.5 py-2 text-slate-400 font-mono">{idx + 1}</td>
-                    <td className="px-3.5 py-2 whitespace-nowrap font-mono font-semibold text-slate-800 dark:text-slate-200">
-                      {it.code}
-                    </td>
-                    <td className="px-3.5 py-2 min-w-[260px] text-slate-700 dark:text-slate-200">{it.item || "-"}</td>
-                    <td className="px-3.5 py-2 whitespace-nowrap text-slate-500 dark:text-slate-400">{it.productHead || "-"}</td>
-                    <td className="px-3.5 py-2 whitespace-nowrap text-slate-500 dark:text-slate-400">{it.groupName || "-"}</td>
-                    <td className="px-3.5 py-2 text-right font-mono text-slate-600 dark:text-slate-300">
-                      {it.masterCarton !== "" ? it.masterCarton : "-"}
-                    </td>
-                    <td className="px-3.5 py-2 text-right font-mono font-bold text-[#276221] dark:text-emerald-400">
-                      {it.branchQty.toLocaleString()}
-                    </td>
-                    <td className="px-3.5 py-2 text-right font-mono text-slate-600 dark:text-slate-300">
-                      {it.totalQty.toLocaleString()}
-                    </td>
+          <>
+            <div className="overflow-x-auto max-h-[540px]">
+              <table className="w-full text-xs text-left">
+                <thead className="bg-[#1F3864] text-white font-semibold sticky top-0 z-10">
+                  <tr>
+                    <th className="px-3.5 py-2.5 whitespace-nowrap">#</th>
+                    <th className="px-3.5 py-2.5 whitespace-nowrap">Item Code</th>
+                    <th className="px-3.5 py-2.5 whitespace-nowrap">Item Description</th>
+                    <th className="px-3.5 py-2.5 whitespace-nowrap">Product Head</th>
+                    <th className="px-3.5 py-2.5 whitespace-nowrap">Group Name</th>
+                    <th className="px-3.5 py-2.5 text-right whitespace-nowrap">MC Qty</th>
+                    <th className="px-3.5 py-2.5 text-right whitespace-nowrap">{selectedBranch} Qty</th>
+                    <th className="px-3.5 py-2.5 text-right whitespace-nowrap">Total Stock</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                  {sapFilteredRows
+                    .slice((sapPage - 1) * PAGE_SIZE, sapPage * PAGE_SIZE)
+                    .map((it, idx) => (
+                    <tr key={`${it.normCode}-${idx}`} className={idx % 2 === 1 ? "bg-[#F5F7FA] dark:bg-slate-800/30" : ""}>
+                      <td className="px-3.5 py-2 text-slate-400 font-mono">{(sapPage - 1) * PAGE_SIZE + idx + 1}</td>
+                      <td className="px-3.5 py-2 whitespace-nowrap font-mono font-semibold text-slate-800 dark:text-slate-200">
+                        {it.code}
+                      </td>
+                      <td className="px-3.5 py-2 min-w-[260px] text-slate-700 dark:text-slate-200">{it.item || "-"}</td>
+                      <td className="px-3.5 py-2 whitespace-nowrap text-slate-500 dark:text-slate-400">{it.productHead || "-"}</td>
+                      <td className="px-3.5 py-2 whitespace-nowrap text-slate-500 dark:text-slate-400">{it.groupName || "-"}</td>
+                      <td className="px-3.5 py-2 text-right font-mono text-slate-600 dark:text-slate-300">
+                        {it.masterCarton !== "" ? it.masterCarton : "-"}
+                      </td>
+                      <td className="px-3.5 py-2 text-right font-mono font-bold text-[#276221] dark:text-emerald-400">
+                        {it.branchQty.toLocaleString()}
+                      </td>
+                      <td className="px-3.5 py-2 text-right font-mono text-slate-600 dark:text-slate-300">
+                        {it.totalQty.toLocaleString()}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            {sapFilteredRows.length > PAGE_SIZE && (
+              <div className="px-5 py-3 bg-slate-50 dark:bg-slate-800/40 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between text-xs">
+                <span className="text-slate-500">
+                  Showing {(sapPage - 1) * PAGE_SIZE + 1}–{Math.min(sapPage * PAGE_SIZE, sapFilteredRows.length)} of{" "}
+                  {sapFilteredRows.length.toLocaleString()} items
+                </span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={sapPage <= 1}
+                    onClick={() => setSapPage((p) => Math.max(1, p - 1))}
+                    className="px-3 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 disabled:opacity-40 font-semibold cursor-pointer"
+                  >
+                    Prev
+                  </button>
+                  <span className="font-mono font-semibold text-slate-700 dark:text-slate-200">
+                    {sapPage} / {Math.ceil(sapFilteredRows.length / PAGE_SIZE)}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={sapPage >= Math.ceil(sapFilteredRows.length / PAGE_SIZE)}
+                    onClick={() => setSapPage((p) => Math.min(Math.ceil(sapFilteredRows.length / PAGE_SIZE), p + 1))}
+                    className="px-3 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 disabled:opacity-40 font-semibold cursor-pointer"
+                  >
+                    Next
+                  </button>
+                </div>
+              </div>
+            )}
+          </>
         )}
       </div>
     </div>

@@ -23,7 +23,6 @@ import PasswordLockScreen from "./PasswordLockScreen";
 import { saveStockToCloud, loadStockFromCloud, clearStockFromCloud, subscribeToStockUpdates } from "../firebaseConfig";
 import { saveKnownStores } from "../helpers";
 import * as XLSX from "xlsx";
-import ExcelJS from "exceljs";
 import { saveAs } from "file-saver";
 import { motion, AnimatePresence } from "framer-motion";
 import { 
@@ -702,6 +701,7 @@ export default function StockAnalyzer() {
       return;
     }
 
+    const ExcelJS = (await import("exceljs")).default;
     const workbook = new ExcelJS.Workbook();
     const sheet = workbook.addWorksheet('Stock Report');
 
