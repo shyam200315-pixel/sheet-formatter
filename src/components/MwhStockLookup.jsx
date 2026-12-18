@@ -134,6 +134,7 @@ export default function MwhStockLookup({ onBack }) {
   const [compareMode, setCompareMode] = useState(">="); // '>=' | '>'
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedProductHead, setSelectedProductHead] = useState("ALL");
+  const [reqViewFilter, setReqViewFilter] = useState("all"); // 'all' | 'available' | 'shortage' | 'zero' | 'threshold'
   const [isExporting, setIsExporting] = useState(false);
 
   // Load cached SAP lookup on mount
@@ -458,18 +459,31 @@ export default function MwhStockLookup({ onBack }) {
 
   const isRequirementMode = reqRows.length > 0;
 
-  // Enrich Requirement rows with selected branch stock & evaluate threshold
-  const { enrichedRows, filteredRows, stats } = useMemo(() => {
+  // Enrich Requirement rows with selected branch stock & evaluate Req Qty + threshold
+  const { enrichedRows, filteredRows, displayReqRows, stats } = useMemo(() => {
     const thresh = Number(threshold) || 0;
     const isMatch = (qty) => (compareMode === ">" ? qty > thresh : qty >= thresh);
+    const reqQtyHeader = reqHeaders.find((h) => h.toUpperCase().includes("REQ QTY"));
 
     const enriched = reqRows.map((row) => {
       const entry = sapItems && sapItems[row.__normCode];
       const hasMatch = Boolean(entry);
       const warehouseQty = entry ? Math.round(entry.qtys?.[selectedBranch] || 0) : 0;
+      const reqQtyVal = reqQtyHeader ? parseNumber(row[reqQtyHeader]) : 0;
+
+      // Color status: 'zero' (Red), 'shortage' (< Req Qty -> Yellow/Amber), 'available' (>= Req Qty -> Green)
+      let stockStatus = "available";
+      if (warehouseQty === 0) {
+        stockStatus = "zero";
+      } else if (reqQtyHeader && warehouseQty < reqQtyVal) {
+        stockStatus = "shortage";
+      }
+
       return {
         ...row,
         warehouseQty,
+        reqQtyVal,
+        stockStatus,
         hasMatch,
         meetsThreshold: isMatch(warehouseQty)
       };
@@ -479,20 +493,34 @@ export default function MwhStockLookup({ onBack }) {
       .filter((r) => r.meetsThreshold)
       .sort((a, b) => b.warehouseQty - a.warehouseQty);
 
-    const matchedCount = enriched.filter((r) => r.hasMatch && r.warehouseQty > 0).length;
-    const zeroCount = enriched.filter((r) => r.warehouseQty === 0).length;
+    const availableCount = enriched.filter((r) => r.stockStatus === "available").length;
+    const shortageCount = enriched.filter((r) => r.stockStatus === "shortage").length;
+    const zeroCount = enriched.filter((r) => r.stockStatus === "zero").length;
+
+    let displayList = enriched;
+    if (reqViewFilter === "available") {
+      displayList = enriched.filter((r) => r.stockStatus === "available");
+    } else if (reqViewFilter === "shortage") {
+      displayList = enriched.filter((r) => r.stockStatus === "shortage");
+    } else if (reqViewFilter === "zero") {
+      displayList = enriched.filter((r) => r.stockStatus === "zero");
+    } else if (reqViewFilter === "threshold") {
+      displayList = filtered;
+    }
 
     return {
       enrichedRows: enriched,
       filteredRows: filtered,
+      displayReqRows: displayList,
       stats: {
         totalRows: enriched.length,
-        matchedCount,
+        availableCount,
+        shortageCount,
         meetingCount: filtered.length,
         zeroCount
       }
     };
-  }, [reqRows, sapItems, selectedBranch, threshold, compareMode]);
+  }, [reqRows, reqHeaders, sapItems, selectedBranch, threshold, compareMode, reqViewFilter]);
 
   // Export Single-File Branch Stock Excel
   const handleDownloadBranchExcel = async () => {
@@ -694,28 +722,35 @@ export default function MwhStockLookup({ onBack }) {
       const statusColNumber = reqHeaders.length + 2;
       const qtyColLetter = ws1.getColumn(qtyColNumber).letter;
       const statusColLetter = ws1.getColumn(statusColNumber).letter;
-      const availLabel = `${threshNum}+ Available`;
-      const belowLabel = `Below ${threshNum}`;
+      const reqQtyColLetter = reqQtyColIdx !== -1 ? ws1.getColumn(reqQtyColIdx + 1).letter : null;
+      const availLabel = reqQtyColLetter ? "Available (>= Req Qty)" : `${threshNum}+ Available`;
+      const belowLabel = reqQtyColLetter ? "Below Req Qty" : `Below ${threshNum}`;
 
       enrichedRows.forEach((row, idx) => {
         const excelRowIdx = idx + 2;
         const vals = reqHeaders.map((h, cIdx) => {
           const v = row[h];
-          if (cIdx === reqQtyColIdx || cIdx === mrpColIdx || cIdx === landingColIdx) {
-            return parseNumber(v);
-          }
-          if (cIdx === discColIdx) {
+          if (cIdx === reqQtyColIdx || cIdx === mrpColIdx || cIdx === landingColIdx || cIdx === discColIdx) {
             return parseNumber(v);
           }
           return v;
         });
         vals.push(row.warehouseQty);
-        vals.push({ formula: `IF(${qtyColLetter}${excelRowIdx}${op}${threshNum},"${availLabel}","${belowLabel}")` });
+        if (reqQtyColLetter) {
+          vals.push({
+            formula: `IF(${qtyColLetter}${excelRowIdx}=0,"Zero Stock",IF(${qtyColLetter}${excelRowIdx}<${reqQtyColLetter}${excelRowIdx},"${belowLabel}","${availLabel}"))`
+          });
+        } else {
+          vals.push({
+            formula: `IF(${qtyColLetter}${excelRowIdx}=0,"Zero Stock",IF(${qtyColLetter}${excelRowIdx}${op}${threshNum},"${availLabel}","${belowLabel}"))`
+          });
+        }
 
         const dataRow = ws1.addRow(vals);
         dataRow.height = 20;
-        const isGreen = row.meetsThreshold;
-        const isZero = row.warehouseQty === 0;
+        const isZero = row.stockStatus === "zero";
+        const isShortage = row.stockStatus === "shortage";
+        const isAvailable = row.stockStatus === "available";
         const isZebra = excelRowIdx % 2 === 1;
 
         dataRow.eachCell((cell, colNumber) => {
@@ -742,12 +777,17 @@ export default function MwhStockLookup({ onBack }) {
             cell.alignment = { horizontal: "center", vertical: "middle" };
           }
 
-          if (isGreen && (colNumber === qtyColNumber || colNumber === statusColNumber)) {
-            cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFE2EFDA" } };
-            cell.font = { name: "Calibri", size: 11, bold: true, color: { argb: "FF276221" } };
-          } else if (isZero && colNumber === qtyColNumber) {
-            cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFFCE4D6" } };
-            cell.font = { name: "Calibri", size: 11, bold: true, color: { argb: "FF9C0006" } };
+          if (colNumber === qtyColNumber || colNumber === statusColNumber) {
+            if (isZero) {
+              cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFFCE4D6" } };
+              cell.font = { name: "Calibri", size: 11, bold: true, color: { argb: "FF9C0006" } };
+            } else if (isShortage) {
+              cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFFFF2CC" } };
+              cell.font = { name: "Calibri", size: 11, bold: true, color: { argb: "FF806000" } };
+            } else if (isAvailable) {
+              cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFE2EFDA" } };
+              cell.font = { name: "Calibri", size: 11, bold: true, color: { argb: "FF276221" } };
+            }
           } else if (isZebra) {
             cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFF5F7FA" } };
           }
@@ -1185,27 +1225,31 @@ export default function MwhStockLookup({ onBack }) {
       {isRequirementMode ? (
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
           <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 shadow-xs">
-            <span className="text-[11px] font-medium uppercase text-slate-400 block">Requirement Rows</span>
+            <span className="text-[11px] font-medium uppercase text-slate-400 block">Total Requirement Rows</span>
             <span className="text-2xl font-bold text-slate-900 dark:text-white mt-1 block">
               {stats.totalRows.toLocaleString()}
             </span>
           </div>
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 shadow-xs">
-            <span className="text-[11px] font-medium uppercase text-slate-400 block">Matched (&gt;0 in {selectedBranch})</span>
-            <span className="text-2xl font-bold text-blue-600 dark:text-blue-400 mt-1 block">
-              {stats.matchedCount.toLocaleString()}
-            </span>
-          </div>
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 shadow-xs">
-            <span className="text-[11px] font-medium uppercase text-slate-400 block">
-              Meeting {threshold || 0}+
+          <div className="bg-white dark:bg-slate-900 border border-emerald-200 dark:border-emerald-900/50 rounded-2xl p-4 shadow-xs">
+            <span className="text-[11px] font-medium uppercase text-emerald-600 dark:text-emerald-400 block">
+              Available (&gt;= Req Qty)
             </span>
             <span className="text-2xl font-bold text-emerald-600 dark:text-emerald-400 mt-1 block">
-              {stats.meetingCount.toLocaleString()}
+              {stats.availableCount.toLocaleString()}
             </span>
           </div>
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 shadow-xs">
-            <span className="text-[11px] font-medium uppercase text-slate-400 block">Zero Stock Items</span>
+          <div className="bg-white dark:bg-slate-900 border border-amber-200 dark:border-amber-900/50 rounded-2xl p-4 shadow-xs">
+            <span className="text-[11px] font-medium uppercase text-amber-600 dark:text-amber-400 block">
+              Shortage (&lt; Req Qty)
+            </span>
+            <span className="text-2xl font-bold text-amber-600 dark:text-amber-400 mt-1 block">
+              {stats.shortageCount.toLocaleString()}
+            </span>
+          </div>
+          <div className="bg-white dark:bg-slate-900 border border-rose-200 dark:border-rose-900/50 rounded-2xl p-4 shadow-xs">
+            <span className="text-[11px] font-medium uppercase text-rose-600 dark:text-rose-400 block">
+              Zero Stock (0 in {selectedBranch})
+            </span>
             <span className="text-2xl font-bold text-rose-600 dark:text-rose-400 mt-1 block">
               {stats.zeroCount.toLocaleString()}
             </span>
@@ -1244,17 +1288,44 @@ export default function MwhStockLookup({ onBack }) {
 
       {/* Preview Table */}
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-xs overflow-hidden">
-        <div className="px-5 py-3.5 bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between flex-wrap gap-2">
+        <div className="px-5 py-3.5 bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between flex-wrap gap-3">
           <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
             <Sparkles className="w-4 h-4 text-emerald-600" />
-            {selectedBranch || "MWH"} Stock {compareMode} {Number(threshold || 0).toLocaleString()} (
-            {(isRequirementMode ? filteredRows.length : sapFilteredRows.length).toLocaleString()} items)
+            {isRequirementMode
+              ? `${selectedBranch || "MWH"} Lookup (${displayReqRows.length.toLocaleString()} items)`
+              : `${selectedBranch || "MWH"} Stock ${compareMode} ${Number(threshold || 0).toLocaleString()} (${sapFilteredRows.length.toLocaleString()} items)`}
           </h3>
-          <span className="text-xs text-slate-400">
-            {!isRequirementMode && sapFilteredRows.length > 500
-              ? `Showing top 500 of ${sapFilteredRows.length.toLocaleString()} • Export Excel for all`
-              : "Sorted by Qty (High → Low)"}
-          </span>
+
+          {isRequirementMode ? (
+            <div className="flex flex-wrap items-center gap-1.5">
+              {[
+                { key: "all", label: `All (${stats.totalRows})`, activeCls: "bg-[#1F3864] text-white border-[#1F3864]" },
+                { key: "available", label: `Available >= Req (${stats.availableCount})`, activeCls: "bg-emerald-600 text-white border-emerald-600" },
+                { key: "shortage", label: `Shortage < Req (${stats.shortageCount})`, activeCls: "bg-amber-500 text-white border-amber-500" },
+                { key: "zero", label: `Zero Stock (${stats.zeroCount})`, activeCls: "bg-rose-600 text-white border-rose-600" },
+                { key: "threshold", label: `${Number(threshold || 0).toLocaleString()}+ (${stats.meetingCount})`, activeCls: "bg-indigo-600 text-white border-indigo-600" }
+              ].map((pill) => (
+                <button
+                  key={pill.key}
+                  type="button"
+                  onClick={() => setReqViewFilter(pill.key)}
+                  className={`px-2.5 py-1 text-[11px] font-semibold rounded-lg border cursor-pointer transition-all ${
+                    reqViewFilter === pill.key
+                      ? pill.activeCls
+                      : "bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300"
+                  }`}
+                >
+                  {pill.label}
+                </button>
+              ))}
+            </div>
+          ) : (
+            <span className="text-xs text-slate-400">
+              {sapFilteredRows.length > 500
+                ? `Showing top 500 of ${sapFilteredRows.length.toLocaleString()} • Export Excel for all`
+                : "Sorted by Qty (High → Low)"}
+            </span>
+          )}
         </div>
 
         {!sapItems ? (
@@ -1265,11 +1336,11 @@ export default function MwhStockLookup({ onBack }) {
             </p>
           </div>
         ) : isRequirementMode ? (
-          filteredRows.length === 0 ? (
+          displayReqRows.length === 0 ? (
             <div className="p-12 text-center text-slate-400 space-y-2">
               <Package className="w-10 h-10 mx-auto opacity-30" />
               <p className="text-xs">
-                No requirement items found with {selectedBranch} Stock {compareMode} {threshold}. Try lowering the threshold.
+                No requirement items match this filter. Switch filter pills above to inspect other items.
               </p>
             </div>
           ) : (
@@ -1283,21 +1354,36 @@ export default function MwhStockLookup({ onBack }) {
                       </th>
                     ))}
                     <th className="px-3.5 py-2.5 text-right whitespace-nowrap">Qty ({selectedBranch})</th>
+                    <th className="px-3.5 py-2.5 text-center whitespace-nowrap">Status</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                  {filteredRows.map((row, idx) => (
-                    <tr key={`${row.__normCode}-${idx}`} className={idx % 2 === 1 ? "bg-[#F5F7FA] dark:bg-slate-800/30" : ""}>
-                      {reqHeaders.map((h) => (
-                        <td key={h} className="px-3.5 py-2 whitespace-nowrap text-slate-700 dark:text-slate-200">
-                          {row[h]}
+                  {displayReqRows.map((row, idx) => {
+                    const statusBadge =
+                      row.stockStatus === "zero"
+                        ? { cls: "bg-[#FCE4D6] text-[#9C0006]", text: "Zero Stock" }
+                        : row.stockStatus === "shortage"
+                        ? { cls: "bg-[#FFF2CC] text-[#806000]", text: "Below Req Qty" }
+                        : { cls: "bg-[#E2EFDA] text-[#276221]", text: "Available" };
+
+                    return (
+                      <tr key={`${row.__normCode}-${idx}`} className={idx % 2 === 1 ? "bg-[#F5F7FA] dark:bg-slate-800/30" : ""}>
+                        {reqHeaders.map((h) => (
+                          <td key={h} className="px-3.5 py-2 whitespace-nowrap text-slate-700 dark:text-slate-200">
+                            {row[h]}
+                          </td>
+                        ))}
+                        <td className={`px-3.5 py-2 text-right font-mono font-bold ${statusBadge.cls}`}>
+                          {row.warehouseQty.toLocaleString()}
                         </td>
-                      ))}
-                      <td className="px-3.5 py-2 text-right font-mono font-bold text-[#276221] dark:text-emerald-400">
-                        {row.warehouseQty.toLocaleString()}
-                      </td>
-                    </tr>
-                  ))}
+                        <td className="px-3.5 py-2 text-center whitespace-nowrap">
+                          <span className={`px-2 py-0.5 rounded text-[11px] font-bold ${statusBadge.cls}`}>
+                            {statusBadge.text}
+                          </span>
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
