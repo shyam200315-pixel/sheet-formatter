@@ -16,7 +16,8 @@ import {
   Database,
   ShieldAlert,
   BarChart3,
-  Target
+  Target,
+  Warehouse
 } from 'lucide-react';
 
 const DOCK_ITEMS = [
@@ -35,6 +36,7 @@ const DOCK_ITEMS = [
   { id: 'generator', label: 'Requirements', icon: ListChecks, color: 'text-emerald-500' },
   { id: 'stock', label: 'Stock', icon: BarChart2, color: 'text-violet-500' },
   { id: 'inward-tracker', label: 'Inward', icon: PackageCheck, color: 'text-cyan-500' },
+  { id: 'mwh-stock-lookup', label: 'MWH Stock', icon: Warehouse, color: 'text-cyan-600' },
   { id: 'mrp', label: 'MRP', icon: Tags, color: 'text-amber-500' },
   { id: 'quotation', label: 'Proforma', icon: FileText, color: 'text-rose-500' },
   { id: 'secret', label: 'SECRET', icon: Lock, color: 'text-slate-600 dark:text-slate-300' }

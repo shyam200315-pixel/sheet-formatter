@@ -26,7 +26,7 @@ import {
 import TargetUpdateModal from "./components/TargetUpdateModal";
 import { getLocalStoreTargets, calculateGrandTotalTarget, saveLocalStoreTargets } from "./targetManager";
 import { loadTargetsFromCloud, subscribeToTargetUpdates } from "./firebaseConfig";
-import { Lock, Wallet, FileCheck, Sliders, BarChart3, Star, Target } from 'lucide-react';
+import { Lock, Wallet, FileCheck, Sliders, BarChart3, Star, Target, Warehouse } from 'lucide-react';
 
 const DashboardView = lazy(() => import("./components/DashboardView"));
 const OrderProcessing = lazy(() => import("./components/OrderProcessing"));
@@ -47,6 +47,7 @@ const WooqerReports = lazy(() => import("./components/WooqerReports"));
 const LoyaltyAudit = lazy(() => import("./components/LoyaltyAudit"));
 const StoreKPIAnalytics = lazy(() => import("./components/StoreKPIAnalytics"));
 const TargetTracker = lazy(() => import("./components/TargetTracker"));
+const MwhStockLookup = lazy(() => import("./components/MwhStockLookup"));
 
 const TOOLS = [
   {
@@ -78,6 +79,16 @@ const TOOLS = [
     color: "bg-indigo-100",
     borderColor: "border-indigo-200",
     hoverBorder: "hover:border-indigo-400"
+  },
+  {
+    id: "mwh-stock-lookup",
+    category: "Stock",
+    title: "MWH Stock Lookup & Bulk Filter",
+    description: "Match Master SAP Stock (Stovekraft MWH) against Requirement files, filter by custom threshold (3000+/1600+), and export formatted 2-sheet Excel.",
+    icon: <Warehouse className="w-8 h-8 text-cyan-600" />,
+    color: "bg-cyan-100",
+    borderColor: "border-cyan-200",
+    hoverBorder: "hover:border-cyan-400"
   },
   {
     id: "wooqer-reports",
@@ -373,6 +384,7 @@ export default function App() {
       'generator': 'Requirement Generator',
       'stock': 'Stock & Scrap Analyzer',
       'inward-tracker': 'Inward Tracker',
+      'mwh-stock-lookup': 'MWH Stock Lookup',
       'mrp': 'MRP & Scheme Checker',
       'quotation': 'Proforma Invoice',
       'secret': 'SECRET'
@@ -392,7 +404,7 @@ export default function App() {
         const dockIds = [
           'home', 'store-kpi', 'target-tracker', 'store-cash', 'institutional', 'validator', 
           'dead-stock', 'storage-manager', 'best-sellers', 'orders', 'generator', 
-          'stock', 'inward-tracker', 'mrp', 'quotation', 'secret'
+          'stock', 'inward-tracker', 'mwh-stock-lookup', 'mrp', 'quotation', 'secret'
         ];
 
         setActiveTab(currentTab => {
@@ -1188,6 +1200,13 @@ export default function App() {
           {visitedTabs.has("target-tracker") && (
             <div className={activeTab === "target-tracker" ? "w-full block" : "hidden"}>
               <TargetTracker onBack={() => setActiveTab("home")} storeTargetsMap={storeTargetsMap} />
+            </div>
+          )}
+
+          {/* MWH Stock Lookup & Bulk Filter */}
+          {visitedTabs.has("mwh-stock-lookup") && (
+            <div className={activeTab === "mwh-stock-lookup" ? "w-full block" : "hidden"}>
+              <MwhStockLookup onBack={() => setActiveTab("home")} />
             </div>
           )}
           </Suspense>
