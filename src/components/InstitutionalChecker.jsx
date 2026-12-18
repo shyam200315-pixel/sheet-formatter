@@ -1290,15 +1290,15 @@ export default function InstitutionalChecker({ onBack }) {
       {/* PRICE RANGE / BUDGET SUGGESTER MODAL */}
       <AnimatePresence>
         {showRangeModal && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs overflow-y-auto">
+          <div className="fixed inset-0 z-[70] flex items-start justify-center p-4 pt-6 sm:pt-10 pb-24 bg-slate-900/50 backdrop-blur-xs overflow-y-auto">
             <motion.div
               initial={{ opacity: 0, scale: 0.96, y: 12 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.96, y: 12 }}
-              className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl w-full max-w-4xl max-h-[90vh] flex flex-col shadow-2xl overflow-hidden"
+              className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl w-full max-w-4xl max-h-[82vh] flex flex-col shadow-2xl overflow-hidden"
             >
-              {/* Header */}
-              <div className="px-6 py-4 bg-slate-50 dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between shrink-0">
+              {/* Header with Action Buttons Always Visible at Top */}
+              <div className="px-5 py-3.5 bg-slate-50 dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3 shrink-0">
                 <div className="flex items-center gap-3">
                   <div className="p-2 bg-indigo-50 text-indigo-600 dark:bg-indigo-950/60 dark:text-indigo-400 rounded-xl border border-indigo-100 dark:border-indigo-900/40">
                     <Sparkles className="w-5 h-5" />
@@ -1315,12 +1315,30 @@ export default function InstitutionalChecker({ onBack }) {
                     </p>
                   </div>
                 </div>
-                <button
-                  onClick={() => setShowRangeModal(false)}
-                  className="p-1.5 text-slate-400 hover:text-slate-600 dark:hover:text-white hover:bg-slate-200/60 dark:hover:bg-slate-800 rounded-full transition-all cursor-pointer"
-                >
-                  <X className="w-4.5 h-4.5" />
-                </button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handleCopyRangeQuote}
+                    className="px-3 py-1.5 bg-white dark:bg-slate-800 hover:bg-slate-100 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200 font-semibold text-xs rounded-xl flex items-center gap-1.5 cursor-pointer shadow-xs"
+                  >
+                    <Copy className="w-3.5 h-3.5 text-indigo-500" />
+                    {rangeSelectedCodes.length > 0 ? `Copy (${rangeSelectedCodes.length})` : "Copy Top 30"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleSendRangeToBulk}
+                    className="px-3.5 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-xs rounded-xl shadow-xs flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <FileSpreadsheet className="w-3.5 h-3.5" />
+                    {rangeSelectedCodes.length > 0 ? `Bulk Excel (${rangeSelectedCodes.length})` : "Bulk Excel (Top 50)"}
+                  </button>
+                  <button
+                    onClick={() => setShowRangeModal(false)}
+                    className="p-1.5 text-slate-400 hover:text-slate-600 dark:hover:text-white hover:bg-slate-200/60 dark:hover:bg-slate-800 rounded-full transition-all cursor-pointer"
+                  >
+                    <X className="w-4.5 h-4.5" />
+                  </button>
+                </div>
               </div>
 
               {/* Controls */}
@@ -1519,35 +1537,6 @@ export default function InstitutionalChecker({ onBack }) {
                     </table>
                   </div>
                 )}
-              </div>
-
-              {/* Footer */}
-              <div className="px-6 py-3.5 bg-slate-50 dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => setShowRangeModal(false)}
-                  className="px-4 py-2 bg-white dark:bg-slate-800 hover:bg-slate-100 text-slate-600 dark:text-slate-300 font-medium text-xs rounded-xl border border-slate-200 dark:border-slate-700 cursor-pointer"
-                >
-                  Close
-                </button>
-                <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={handleCopyRangeQuote}
-                    className="px-4 py-2 bg-white dark:bg-slate-800 hover:bg-slate-100 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200 font-semibold text-xs rounded-xl flex items-center gap-1.5 cursor-pointer"
-                  >
-                    <Copy className="w-3.5 h-3.5 text-indigo-500" />
-                    {rangeSelectedCodes.length > 0 ? `Copy Selected (${rangeSelectedCodes.length})` : "Copy Top 30 Quote"}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleSendRangeToBulk}
-                    className="px-5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-xs rounded-xl shadow-xs flex items-center gap-1.5 cursor-pointer"
-                  >
-                    <FileSpreadsheet className="w-4 h-4" />
-                    {rangeSelectedCodes.length > 0 ? `Send Selected (${rangeSelectedCodes.length}) to Bulk Excel` : "Send Top 50 to Bulk Excel"}
-                  </button>
-                </div>
               </div>
             </motion.div>
           </div>
