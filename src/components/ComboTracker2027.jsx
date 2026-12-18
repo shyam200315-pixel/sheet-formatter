@@ -10,7 +10,8 @@ import {
   TrendingUp,
   Receipt,
   Package,
-  SlidersHorizontal
+  Filter,
+  RotateCcw
 } from "lucide-react";
 import toast from "react-hot-toast";
 import { saveAs } from "file-saver";
@@ -181,21 +182,42 @@ export default function ComboTracker2027({ onBack }) {
     reader.readAsArrayBuffer(file);
   };
 
-  // Aggregate Store-wise Summary + Bill Details based on exact combo matches
-  const { summaryRows, grandTotals, billDetails, kpis, branchList } = useMemo(() => {
+  // Active combo columns after combo filter
+  const activeCombos = useMemo(() => {
+    if (selectedComboFilter === "ALL") return targetCombos;
+    const val = Number(selectedComboFilter);
+    return targetCombos.includes(val) ? [val] : targetCombos;
+  }, [targetCombos, selectedComboFilter]);
+
+  // All branches that have at least one target combo bill (for Store dropdown)
+  const branchList = useMemo(() => {
     const comboSet = new Set(targetCombos);
-    const matchedBills = rawRows.filter((r) => comboSet.has(r.netSaleAmount));
+    const set = new Set();
+    for (const r of rawRows) {
+      if (comboSet.has(r.netSaleAmount)) set.add(r.branchName);
+    }
+    return Array.from(set).sort();
+  }, [rawRows, targetCombos]);
+
+  // Aggregate Store-wise Summary + Bill Details based on active combo & store filters
+  const { summaryRows, grandTotals, billDetails, kpis } = useMemo(() => {
+    const comboSet = new Set(activeCombos);
+    const matchedBills = rawRows.filter((r) => {
+      if (!comboSet.has(r.netSaleAmount)) return false;
+      if (selectedBranchFilter !== "ALL" && r.branchName !== selectedBranchFilter) return false;
+      return true;
+    });
 
     const storeMap = new Map();
     const comboTotals = {};
-    targetCombos.forEach((c) => {
+    activeCombos.forEach((c) => {
       comboTotals[c] = 0;
     });
 
     for (const bill of matchedBills) {
       if (!storeMap.has(bill.branchName)) {
         const counts = {};
-        targetCombos.forEach((c) => {
+        activeCombos.forEach((c) => {
           counts[c] = 0;
         });
         storeMap.set(bill.branchName, {
@@ -224,14 +246,12 @@ export default function ComboTracker2027({ onBack }) {
     const topStore = sortedSummary.length > 0 ? sortedSummary[0] : null;
     let bestCombo = null;
     let bestComboCount = -1;
-    for (const c of targetCombos) {
+    for (const c of activeCombos) {
       if ((comboTotals[c] || 0) > bestComboCount) {
         bestComboCount = comboTotals[c] || 0;
         bestCombo = c;
       }
     }
-
-    const branches = sortedSummary.map((s) => s.branchName).sort();
 
     return {
       summaryRows: sortedSummary,
@@ -246,24 +266,19 @@ export default function ComboTracker2027({ onBack }) {
         topStoreCount: topStore ? topStore.totalCombos : 0,
         mostSoldPrice: bestCombo && bestComboCount > 0 ? formatRupeeHeader(bestCombo) : "-",
         mostSoldCount: bestComboCount > 0 ? bestComboCount : 0
-      },
-      branchList: branches
+      }
     };
-  }, [rawRows, targetCombos]);
+  }, [rawRows, activeCombos, selectedBranchFilter]);
 
-  // Filter Bill Details for on-screen search
+  // Filter Bill Details for on-screen text search
   const filteredBillDetails = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
+    if (!q) return billDetails;
     return billDetails.filter((b) => {
-      if (selectedBranchFilter !== "ALL" && b.branchName !== selectedBranchFilter) return false;
-      if (selectedComboFilter !== "ALL" && b.netSaleAmount !== Number(selectedComboFilter)) return false;
-      if (q) {
-        const hay = `${b.branchName} ${b.voucherNo} ${b.salesman} ${b.customerName} ${b.mobileNo}`.toLowerCase();
-        if (!hay.includes(q)) return false;
-      }
-      return true;
+      const hay = `${b.branchName} ${b.voucherNo} ${b.salesman} ${b.customerName} ${b.mobileNo}`.toLowerCase();
+      return hay.includes(q);
     });
-  }, [billDetails, searchQuery, selectedBranchFilter, selectedComboFilter]);
+  }, [billDetails, searchQuery]);
 
   // ExcelJS Styled 2-Sheet Export
   const handleDownloadExcel = async () => {
@@ -284,21 +299,29 @@ export default function ComboTracker2027({ onBack }) {
         views: [{ state: "frozen", ySplit: 4 }]
       });
 
-      const totalCols1 = targetCombos.length + 2; // BRANCH NAME + combos + Total Combos
+      const totalCols1 = activeCombos.length + 2; // BRANCH NAME + active combos + Total Combos
       const lastColLetter1 = ws1.getColumn(totalCols1).letter;
       const lastComboColLetter1 = ws1.getColumn(totalCols1 - 1).letter;
 
       // Row 1: Title merged A1:lastCol1
       const titleRow1 = ws1.getRow(1);
-      titleRow1.getCell(1).value = "Store-wise 2027 Offer Combo Billing Summary";
+      titleRow1.getCell(1).value =
+        selectedComboFilter !== "ALL"
+          ? `Store-wise ${formatRupeeHeader(selectedComboFilter)} Offer Combo Summary`
+          : "Store-wise 2027 Offer Combo Billing Summary";
       ws1.mergeCells(`A1:${lastColLetter1}1`);
       titleRow1.height = 24;
       titleRow1.getCell(1).font = { name: "Calibri", size: 14, bold: true, color: { argb: "FF1F4E78" } };
       titleRow1.getCell(1).alignment = { horizontal: "left", vertical: "middle" };
 
       // Row 2: Subtitle merged A2:lastCol2
+      const filterNotes = [];
+      if (selectedComboFilter !== "ALL") filterNotes.push(`Combo: ${formatRupeeHeader(selectedComboFilter)}`);
+      if (selectedBranchFilter !== "ALL") filterNotes.push(`Store: ${selectedBranchFilter}`);
       const subRow1 = ws1.getRow(2);
-      subRow1.getCell(1).value = `Period: ${periodText || "All Dates"} | Exact Net Sale Amount Match`;
+      subRow1.getCell(1).value = `Period: ${periodText || "All Dates"} | ${
+        filterNotes.length > 0 ? filterNotes.join(" | ") : "Exact Net Sale Amount Match"
+      }`;
       ws1.mergeCells(`A2:${lastColLetter1}2`);
       subRow1.height = 18;
       subRow1.getCell(1).font = { name: "Calibri", size: 10, italic: true, color: { argb: "FF595959" } };
@@ -308,7 +331,7 @@ export default function ComboTracker2027({ onBack }) {
       ws1.getRow(3).height = 10;
 
       // Row 4: Headers
-      const s1Headers = ["BRANCH NAME", ...targetCombos.map(formatRupeeHeader), "Total Combos"];
+      const s1Headers = ["BRANCH NAME", ...activeCombos.map(formatRupeeHeader), "Total Combos"];
       const hRow1 = ws1.addRow(s1Headers);
       hRow1.height = 22;
       hRow1.eachCell((cell, colNumber) => {
@@ -328,7 +351,7 @@ export default function ComboTracker2027({ onBack }) {
         const excelRowIdx = idx + 5;
         const vals = [
           row.branchName,
-          ...targetCombos.map((c) => row.counts[c] || 0),
+          ...activeCombos.map((c) => row.counts[c] || 0),
           { formula: `SUM(B${excelRowIdx}:${lastComboColLetter1}${excelRowIdx})` }
         ];
         const dRow = ws1.addRow(vals);
@@ -364,7 +387,7 @@ export default function ComboTracker2027({ onBack }) {
       const lastDataRow1 = 4 + summaryRows.length;
       const grandTotalVals = [
         "Grand Total",
-        ...targetCombos.map((_, cIdx) => {
+        ...activeCombos.map((_, cIdx) => {
           const colLetter = ws1.getColumn(cIdx + 2).letter;
           return { formula: `SUM(${colLetter}5:${colLetter}${lastDataRow1})` };
         }),
@@ -491,12 +514,19 @@ export default function ComboTracker2027({ onBack }) {
         to: { row: lastDataRow2, column: 8 }
       };
 
+      const comboTag = selectedComboFilter !== "ALL" ? selectedComboFilter : "2027";
+      const storeTag =
+        selectedBranchFilter !== "ALL"
+          ? `_${selectedBranchFilter.replace(/[^a-zA-Z0-9]+/g, "_").replace(/^_|_$/g, "")}`
+          : "";
+      const outFileName = `Store_Wise_${comboTag}_Combo_Summary${storeTag}.xlsx`;
+
       const buffer = await workbook.xlsx.writeBuffer();
       saveAs(
         new Blob([buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }),
-        "Store_Wise_2027_Combo_Summary.xlsx"
+        outFileName
       );
-      toast.success("Downloaded Store_Wise_2027_Combo_Summary.xlsx!");
+      toast.success(`Downloaded ${outFileName}!`);
     } catch (err) {
       console.error("Combo Excel export error:", err);
       toast.error("Failed to generate Excel file.");
@@ -571,39 +601,83 @@ export default function ComboTracker2027({ onBack }) {
           </label>
         </div>
 
-        {/* Configurable Combo Prices */}
-        <div className="lg:col-span-7 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-xs space-y-3">
+        {/* Combo Price & Store Filters */}
+        <div className="lg:col-span-7 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-xs space-y-4">
           <div className="flex items-center justify-between flex-wrap gap-2">
             <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 text-[11px] font-semibold rounded-lg border border-amber-200 dark:border-amber-800">
-              <SlidersHorizontal className="w-3 h-3" /> TARGET COMBO PRICES (COMMA-SEPARATED)
+              <Filter className="w-3 h-3" /> FILTER BY COMBO PRICE &amp; STORE
             </span>
-            <button
-              type="button"
-              onClick={() => setComboInput(DEFAULT_COMBO_INPUT)}
-              className="text-[11px] font-semibold text-blue-600 hover:underline cursor-pointer"
-            >
-              Reset Defaults
-            </button>
+            {(selectedComboFilter !== "ALL" || selectedBranchFilter !== "ALL") && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedComboFilter("ALL");
+                  setSelectedBranchFilter("ALL");
+                }}
+                className="inline-flex items-center gap-1 text-[11px] font-semibold text-blue-600 hover:underline cursor-pointer"
+              >
+                <RotateCcw className="w-3 h-3" /> Reset Filters
+              </button>
+            )}
           </div>
 
-          <input
-            type="text"
-            value={comboInput}
-            onChange={(e) => setComboInput(e.target.value)}
-            placeholder="2027, 2599, 2699, 6999, 10995, 11995"
-            className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm font-mono font-semibold outline-none focus:border-[#1F4E78]"
-          />
-
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="text-[11px] text-slate-400 mr-1">Active Combos:</span>
-            {targetCombos.map((c) => (
-              <span
-                key={c}
-                className="px-2 py-0.5 bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-md text-xs font-mono font-semibold text-[#1F4E78] dark:text-blue-300"
+          {/* Combo Price Filter Pills */}
+          <div className="space-y-1.5">
+            <label className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 block">
+              Combo Price (applies to Preview &amp; Excel Download)
+            </label>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setSelectedComboFilter("ALL")}
+                className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer border ${
+                  selectedComboFilter === "ALL"
+                    ? "bg-[#1F4E78] text-white border-[#1F4E78] shadow-xs"
+                    : "bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:border-[#1F4E78]"
+                }`}
               >
-                {formatRupeeHeader(c)}
-              </span>
-            ))}
+                All Combos
+              </button>
+              {targetCombos.map((c) => {
+                const isSelected = String(selectedComboFilter) === String(c);
+                return (
+                  <button
+                    key={c}
+                    type="button"
+                    onClick={() => setSelectedComboFilter(isSelected ? "ALL" : String(c))}
+                    className={`px-3 py-1.5 rounded-xl text-xs font-mono font-semibold transition-all cursor-pointer border ${
+                      isSelected
+                        ? "bg-[#1F4E78] text-white border-[#1F4E78] shadow-xs"
+                        : "bg-slate-50 dark:bg-slate-800 text-[#1F4E78] dark:text-blue-300 border-slate-200 dark:border-slate-700 hover:border-[#1F4E78]"
+                    }`}
+                  >
+                    {formatRupeeHeader(c)}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Store / Branch Filter */}
+          <div className="space-y-1.5">
+            <label className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 block">
+              Store / Branch Filter
+            </label>
+            <select
+              value={selectedBranchFilter}
+              onChange={(e) => setSelectedBranchFilter(e.target.value)}
+              disabled={branchList.length === 0}
+              className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-semibold text-slate-800 dark:text-slate-100 outline-none focus:border-[#1F4E78] disabled:opacity-60"
+            >
+              <option value="ALL">
+                {branchList.length > 0 ? `All Stores (${branchList.length})` : "All Stores (Upload report first)"}
+              </option>
+              {branchList.map((b) => (
+                <option key={b} value={b}>
+                  {b}
+                </option>
+              ))}
+            </select>
           </div>
         </div>
       </div>
@@ -693,30 +767,6 @@ export default function ComboTracker2027({ onBack }) {
                   className="pl-8 pr-3 py-1 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-xs outline-none focus:border-[#1F4E78]"
                 />
               </div>
-              <select
-                value={selectedBranchFilter}
-                onChange={(e) => setSelectedBranchFilter(e.target.value)}
-                className="px-2.5 py-1 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-xs outline-none"
-              >
-                <option value="ALL">All Branches</option>
-                {branchList.map((b) => (
-                  <option key={b} value={b}>
-                    {b}
-                  </option>
-                ))}
-              </select>
-              <select
-                value={selectedComboFilter}
-                onChange={(e) => setSelectedComboFilter(e.target.value)}
-                className="px-2.5 py-1 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-xs outline-none"
-              >
-                <option value="ALL">All Combo Prices</option>
-                {targetCombos.map((c) => (
-                  <option key={c} value={c}>
-                    {formatRupeeHeader(c)}
-                  </option>
-                ))}
-              </select>
             </div>
           )}
         </div>
@@ -742,7 +792,7 @@ export default function ComboTracker2027({ onBack }) {
                 <thead className="bg-[#1F4E78] text-white font-semibold sticky top-0 z-10">
                   <tr>
                     <th className="px-4 py-2.5 whitespace-nowrap">BRANCH NAME</th>
-                    {targetCombos.map((c) => (
+                    {activeCombos.map((c) => (
                       <th key={c} className="px-3.5 py-2.5 text-center whitespace-nowrap">
                         {formatRupeeHeader(c)}
                       </th>
@@ -756,7 +806,7 @@ export default function ComboTracker2027({ onBack }) {
                       <td className="px-4 py-2 font-medium text-slate-800 dark:text-slate-200 whitespace-nowrap">
                         {row.branchName}
                       </td>
-                      {targetCombos.map((c) => {
+                      {activeCombos.map((c) => {
                         const cnt = row.counts[c] || 0;
                         return (
                           <td
@@ -777,7 +827,7 @@ export default function ComboTracker2027({ onBack }) {
                   {/* Grand Total Row */}
                   <tr className="bg-[#E9EDF4] dark:bg-slate-800 font-bold border-t-2 border-[#1F4E78]">
                     <td className="px-4 py-2.5 text-slate-900 dark:text-white">Grand Total</td>
-                    {targetCombos.map((c) => (
+                    {activeCombos.map((c) => (
                       <td key={c} className="px-3.5 py-2.5 text-center font-mono text-slate-900 dark:text-white">
                         {(grandTotals.counts[c] || 0).toLocaleString()}
                       </td>
