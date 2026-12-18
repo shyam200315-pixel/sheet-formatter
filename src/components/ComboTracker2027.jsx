@@ -137,8 +137,8 @@ export default function ComboTracker2027({ onBack }) {
         const billTimeCol = findCol("BILL TIME");
         const voucherCol = findCol("NEW VOUCHER NO.", "NEW VOUCHER NO", "VOUCHER NO.", "VOUCHER NO");
         const salesmanCol = findCol("SALESMAN", "SALES MAN");
-        const custNameCol = findCol("CUSTOMER NAME");
-        const mobileCol = findCol("MOBILE NO.", "MOBILE NO", "MOBILE");
+        const custNameCol = findCol("RETAIL CUSTOMER FIRST NAME", "CUSTOMER NAME", "CUSTOMER FIRST NAME", "RETAIL CUSTOMER");
+        const mobileCol = findCol("RETAIL CUSTOMER MOBILE NO.", "MOBILE NO.", "MOBILE NO", "MOBILE");
 
         if (branchCol === -1 || netSaleCol === -1) {
           throw new Error('Missing required columns "BRANCH NAME" or "NET SALE AMOUNT".');
