@@ -494,29 +494,7 @@ export default function InstitutionalChecker({ onBack }) {
     }
   };
 
-  // PASSWORD LOCK SCREEN (Master Password + Approved Fingerprint)
-  if (!isUnlocked) {
-    return (
-      <PasswordLockScreen
-        featureName="Institutional Offers"
-        unlockButtonText="Unlock Portal"
-        accent="blue"
-        validPassword={masterPassword}
-        onBack={onBack}
-        onUnlock={() => {
-          setIsUnlocked(true);
-          setShowFilePickerModal(true);
-          try {
-            sessionStorage.removeItem("institutional_unlocked");
-          } catch (e) {}
-        }}
-      />
-    );
-  }
-
-  const activeSlabInfo = selectedItem ? getActiveSlabInfo(selectedItem, quantity) : null;
-
-  // Categories & Filtered Items for Price Range Suggester
+  // Categories & Filtered Items for Price Range Suggester (must run before early return)
   const rangeCategories = useMemo(() => {
     const set = new Set();
     (offersData || []).forEach((item) => {
@@ -561,6 +539,28 @@ export default function InstitutionalChecker({ onBack }) {
 
     return list;
   }, [offersData, rangeMin, rangeMax, rangeQty, rangeCategory, rangeSort, rangeSearch, priceFileMode, marginPct]);
+
+  // PASSWORD LOCK SCREEN (Master Password + Approved Fingerprint)
+  if (!isUnlocked) {
+    return (
+      <PasswordLockScreen
+        featureName="Institutional Offers"
+        unlockButtonText="Unlock Portal"
+        accent="blue"
+        validPassword={masterPassword}
+        onBack={onBack}
+        onUnlock={() => {
+          setIsUnlocked(true);
+          setShowFilePickerModal(true);
+          try {
+            sessionStorage.removeItem("institutional_unlocked");
+          } catch (e) {}
+        }}
+      />
+    );
+  }
+
+  const activeSlabInfo = selectedItem ? getActiveSlabInfo(selectedItem, quantity) : null;
 
   const toggleRangeSelectCode = (code) => {
     setRangeSelectedCodes((prev) =>
