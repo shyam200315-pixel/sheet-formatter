@@ -11,7 +11,9 @@ import {
   Receipt,
   Package,
   Filter,
-  RotateCcw
+  RotateCcw,
+  Copy,
+  Check
 } from "lucide-react";
 import toast from "react-hot-toast";
 import { saveAs } from "file-saver";
@@ -56,6 +58,33 @@ function formatRupeeHeader(amount) {
   return `₹${Number(amount).toLocaleString("en-IN")}`;
 }
 
+const SHORT_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+function formatWhatsAppPeriod(periodText) {
+  if (!periodText) return "All Dates";
+  const m = periodText.match(/From\s+(\d{1,2})[/.-](\d{1,2})[/.-](\d{2,4})\s+to\s+(\d{1,2})[/.-](\d{1,2})[/.-](\d{2,4})/i);
+  if (!m) return periodText;
+  const [, d1, m1, y1, d2, m2, y2] = m;
+  const mon1 = SHORT_MONTHS[parseInt(m1, 10) - 1] || m1;
+  const mon2 = SHORT_MONTHS[parseInt(m2, 10) - 1] || m2;
+  const dd1 = String(d1).padStart(2, "0");
+  const dd2 = String(d2).padStart(2, "0");
+  const yy1 = y1.length === 2 ? `20${y1}` : y1;
+  const yy2 = y2.length === 2 ? `20${y2}` : y2;
+  if (yy1 === yy2) {
+    return `${dd1} ${mon1} – ${dd2} ${mon2} ${yy2}`;
+  }
+  return `${dd1} ${mon1} ${yy1} – ${dd2} ${mon2} ${yy2}`;
+}
+
+function formatComboListEnglish(combos) {
+  const formatted = combos.map(formatRupeeHeader);
+  if (formatted.length === 0) return "";
+  if (formatted.length === 1) return formatted[0];
+  if (formatted.length === 2) return `${formatted[0]} and ${formatted[1]}`;
+  return `${formatted.slice(0, -1).join(", ")}, and ${formatted[formatted.length - 1]}`;
+}
+
 export default function ComboTracker2027({ onBack }) {
   const [rawRows, setRawRows] = useState([]);
   const [fileName, setFileName] = useState("");
@@ -63,6 +92,8 @@ export default function ComboTracker2027({ onBack }) {
   const [comboInput, setComboInput] = useState(DEFAULT_COMBO_INPUT);
   const [isParsing, setIsParsing] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
+  const [waVariantIdx, setWaVariantIdx] = useState(0);
+  const [waCopied, setWaCopied] = useState(false);
 
   const [activePreviewTab, setActivePreviewTab] = useState("summary"); // 'summary' | 'details'
   const [searchQuery, setSearchQuery] = useState("");
@@ -279,6 +310,116 @@ export default function ComboTracker2027({ onBack }) {
       return hay.includes(q);
     });
   }, [billDetails, searchQuery]);
+
+  // Copy formatted WhatsApp message with 7 rotating English variations
+  const handleCopyWhatsApp = async () => {
+    if (summaryRows.length === 0) {
+      toast.error("No combo data to copy!");
+      return;
+    }
+
+    const periodFormatted = formatWhatsAppPeriod(periodText);
+    const totalCount = grandTotals.totalCombos;
+    const comboListText = formatComboListEnglish(activeCombos);
+    const medals = ["🥇", "🥈", "🥉"];
+
+    const top3 = summaryRows.slice(0, 3).map((row, idx) => {
+      const parts = activeCombos
+        .filter((c) => (row.counts[c] || 0) > 0)
+        .map((c) => `${formatRupeeHeader(c)} × ${row.counts[c]}`);
+      const breakdown = parts.length > 0 ? ` (${parts.join(" | ")})` : "";
+      const unit = row.totalCombos === 1 ? "Combo" : "Combos";
+      return `${medals[idx]} *${row.branchName}* : *${row.totalCombos} ${unit}*${breakdown}`;
+    });
+
+    const remaining = summaryRows.slice(3);
+    const bottom5 = [...remaining]
+      .sort((a, b) => a.totalCombos - b.totalCombos || a.branchName.localeCompare(b.branchName))
+      .slice(0, 5);
+
+    const allBottomAreOne = bottom5.length > 0 && bottom5.every((s) => s.totalCombos === 1);
+    const bottomLines = bottom5.map((s) => `• *${s.branchName}* : ${s.totalCombos}`);
+
+    const variants = [
+      {
+        title: "*📊 2027 Offer Combo Billing Update*",
+        topHeader: "*🎉 Top 3 Performers — Appreciation:*",
+        topFooter: "Great job, team! Keep up the momentum 💪🔥",
+        bottomHeader: allBottomAreOne ? "*⚠️ Need to Push (Only 1 Combo):*" : "*⚠️ Need to Push (Bottom 5 Stores):*",
+        bottomFooter: `Please pitch the *${comboListText}* combo offers to every walk-in customer. Let's focus and push these numbers up in the coming days! 🚀`
+      },
+      {
+        title: "*🏆 2027 Combo Sales Leaderboard*",
+        topHeader: "*🌟 Leading Stores — Well Done:*",
+        topFooter: "Outstanding hustle, leaders! Setting a strong benchmark for everyone 👏✨",
+        bottomHeader: allBottomAreOne ? "*📢 Focus Stores (Only 1 Combo):*" : "*📢 Focus Stores — Time to Step Up:*",
+        bottomFooter: `Show your sales skills on the floor! Actively pitch the *${comboListText}* combo deals to every customer and turn these numbers around! 💡🔥`
+      },
+      {
+        title: "*📈 Daily 2027 Combo Performance Check*",
+        topHeader: "*🔥 Top 3 Billing Champions:*",
+        topFooter: "Superb execution! Way to lead from the front and convert walk-ins 🚀🙌",
+        bottomHeader: "*🎯 High-Potential Stores (Need Attention):*",
+        bottomFooter: `We are missing easy conversions here — make sure every walk-in customer hears about the *${comboListText}* offers at billing. Let's push harder today! 💪`
+      },
+      {
+        title: "*⚡ 2027 Offer Combo Tracker — Store Update*",
+        topHeader: "*👏 Top 3 Performing Branches:*",
+        topFooter: "Brilliant consistency and strong counter pitching! Keep the streak alive 🔥💯",
+        bottomHeader: "*🔔 Stores That Need a Push (Bottom 5):*",
+        bottomFooter: `Big opportunity to grow! Present the *${comboListText}* value combos to every visitor and aim for higher conversions this week. 🎯`
+      },
+      {
+        title: "*💼 2027 Combo Billing — Scorecard*",
+        topHeader: "*🥇🥈🥉 Top 3 Achievers:*",
+        topFooter: "Fantastic teamwork and sharp closing skills! Proud of the pace 🌟👏",
+        bottomHeader: "*📌 Action Needed — Low Combo Count:*",
+        bottomFooter: `Let's convert more walk-ins into combo bills! Highlight the savings on *${comboListText}* combos to every shopper and lift your store tally! 📊🚀`
+      },
+      {
+        title: "*🚀 2027 Combo Drive — Latest Standings*",
+        topHeader: "*💥 Top 3 Stores Crushing It:*",
+        topFooter: "Impressive numbers! Keep raising the bar for the rest of the region 🔥🏆",
+        bottomHeader: "*⏳ Wake-Up Call (Bottom 5 Stores):*",
+        bottomFooter: `Focus mode ON! Every walk-in is a potential combo sale — pitch *${comboListText}* confidently and get your store onto the leaderboard! ⚡`
+      },
+      {
+        title: "*📣 2027 Offer Combo — Team Summary*",
+        topHeader: "*✨ Top 3 Star Performers:*",
+        topFooter: "Kudos to the top teams for driving strong combo billing day after day! 🙌💪",
+        bottomHeader: "*🛠️ Need Stronger Pitching (Bottom 5):*",
+        bottomFooter: `Let's close the gap! Push the *${comboListText}* combo offers during every customer interaction and show what your store team can deliver! 🌟`
+      }
+    ];
+
+    const v = variants[waVariantIdx % variants.length];
+    const comboLabel = totalCount === 1 ? "Combo" : "Combos";
+    const lines = [
+      v.title,
+      `_(Period: ${periodFormatted} | Total: ${totalCount} ${comboLabel})_`,
+      "",
+      v.topHeader,
+      ...top3,
+      "",
+      v.topFooter
+    ];
+
+    if (bottomLines.length > 0) {
+      lines.push("", "---", "", v.bottomHeader, ...bottomLines, "", v.bottomFooter);
+    }
+
+    const message = lines.join("\n");
+    try {
+      await navigator.clipboard.writeText(message);
+      setWaCopied(true);
+      setTimeout(() => setWaCopied(false), 2000);
+      toast.success(`Copied WhatsApp message (Style ${(waVariantIdx % variants.length) + 1}/7)!`);
+      setWaVariantIdx((prev) => (prev + 1) % variants.length);
+    } catch (err) {
+      console.error("Clipboard copy failed:", err);
+      toast.error("Could not copy to clipboard.");
+    }
+  };
 
   // ExcelJS Styled 2-Sheet Export
   const handleDownloadExcel = async () => {
@@ -552,6 +693,16 @@ export default function ComboTracker2027({ onBack }) {
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            onClick={handleCopyWhatsApp}
+            disabled={summaryRows.length === 0}
+            className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-semibold text-xs rounded-xl shadow-sm transition-all flex items-center gap-2 cursor-pointer"
+            title="Click repeatedly to cycle through 7 different English WhatsApp message styles"
+          >
+            {waCopied ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
+            {waCopied ? "Copied for WhatsApp!" : "Copy for WhatsApp"}
+          </button>
+
           <button
             onClick={handleDownloadExcel}
             disabled={summaryRows.length === 0 || isExporting}
