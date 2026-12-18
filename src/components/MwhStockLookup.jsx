@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from "react";
+import React, { useState, useMemo, useEffect, useRef } from "react";
 import {
   Warehouse,
   Upload,
@@ -136,17 +136,32 @@ export default function MwhStockLookup({ onBack }) {
   const [compareMode, setCompareMode] = useState(">="); // '>=' | '>'
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedProductHead, setSelectedProductHead] = useState("ALL");
+  const [selectedLocations, setSelectedLocations] = useState([]); // [] = All Locations
+  const [isLocMenuOpen, setIsLocMenuOpen] = useState(false);
+  const [locSearch, setLocSearch] = useState("");
+  const locMenuRef = useRef(null);
   const [reqViewFilter, setReqViewFilter] = useState("all"); // 'all' | 'available' | 'shortage' | 'zero' | 'threshold'
   const [sapPage, setSapPage] = useState(1);
   const [expandedCode, setExpandedCode] = useState(null);
   const PAGE_SIZE = 100;
   const [isExporting, setIsExporting] = useState(false);
 
+  // Close location multi-select dropdown on outside click
+  useEffect(() => {
+    const handleClickOutside = (ev) => {
+      if (locMenuRef.current && !locMenuRef.current.contains(ev.target)) {
+        setIsLocMenuOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handleClickOutside);
+    return () => document.removeEventListener("mousedown", handleClickOutside);
+  }, []);
+
   // Reset pagination when filters change
   useEffect(() => {
     setSapPage(1);
     setExpandedCode(null);
-  }, [selectedBranch, threshold, compareMode, searchQuery, selectedProductHead]);
+  }, [selectedBranch, threshold, compareMode, searchQuery, selectedProductHead, selectedLocations]);
 
   // Load cached SAP lookup on mount
   useEffect(() => {
@@ -428,17 +443,36 @@ export default function MwhStockLookup({ onBack }) {
     reader.readAsArrayBuffer(file);
   };
 
-  // Unique Product Heads from SAP Stock for category filtering
-  const productHeads = useMemo(() => {
-    if (!sapItems) return [];
-    const set = new Set();
+  // Unique Product Heads & Storage Locations from SAP Stock
+  const { productHeads, allStorageLocations } = useMemo(() => {
+    if (!sapItems) return { productHeads: [], allStorageLocations: [] };
+    const phSet = new Set();
+    const locSet = new Set();
     Object.values(sapItems).forEach((it) => {
-      if (it.productHead) set.add(it.productHead);
+      if (it.productHead) phSet.add(it.productHead);
+      if (it.locations) {
+        Object.keys(it.locations).forEach((l) => locSet.add(l));
+      }
     });
-    return Array.from(set).sort();
+    return {
+      productHeads: Array.from(phSet).sort(),
+      allStorageLocations: Array.from(locSet).sort()
+    };
   }, [sapItems]);
 
-  // Single-File SAP Branch Explorer Mode: filter SAP items by selectedBranch + threshold + search + productHead
+  const getItemBranchQty = (entry, branch, locsFilter) => {
+    if (!entry) return 0;
+    if (!locsFilter || locsFilter.length === 0) {
+      return Math.round(entry.qtys?.[branch] || 0);
+    }
+    let sum = 0;
+    for (const loc of locsFilter) {
+      sum += entry.locations?.[loc]?.[branch] || 0;
+    }
+    return Math.round(sum);
+  };
+
+  // Single-File SAP Branch Explorer Mode: filter SAP items by selectedBranch + selectedLocations + threshold + search + productHead
   const { sapFilteredRows, sapExplorerStats } = useMemo(() => {
     if (!sapItems || !selectedBranch) {
       return {
@@ -457,7 +491,7 @@ export default function MwhStockLookup({ onBack }) {
     const matching = [];
 
     for (const it of allItems) {
-      const branchQty = Math.round(it.qtys?.[selectedBranch] || 0);
+      const branchQty = getItemBranchQty(it, selectedBranch, selectedLocations);
       if (branchQty > 0) inStockCount++;
 
       if (!isMatch(branchQty)) continue;
@@ -471,7 +505,7 @@ export default function MwhStockLookup({ onBack }) {
       matching.push({
         ...it,
         branchQty,
-        totalQty: Math.round(it.qtys?.Total ?? branchQty)
+        totalQty: getItemBranchQty(it, "Total", selectedLocations) || branchQty
       });
     }
 
@@ -486,7 +520,7 @@ export default function MwhStockLookup({ onBack }) {
         totalFilteredQty
       }
     };
-  }, [sapItems, selectedBranch, threshold, compareMode, searchQuery, selectedProductHead]);
+  }, [sapItems, selectedBranch, selectedLocations, threshold, compareMode, searchQuery, selectedProductHead]);
 
   const isRequirementMode = reqRows.length > 0;
   const isStoreWiseReq = useMemo(
@@ -494,7 +528,7 @@ export default function MwhStockLookup({ onBack }) {
     [reqHeaders]
   );
 
-  // Enrich Requirement rows with selected branch stock & evaluate Req Qty + threshold
+  // Enrich Requirement rows with selected branch & locations stock & evaluate Req Qty + threshold
   const { enrichedRows, filteredRows, displayReqRows, stats } = useMemo(() => {
     const thresh = Number(threshold) || 0;
     const isMatch = (qty) => (compareMode === ">" ? qty > thresh : qty >= thresh);
@@ -503,7 +537,7 @@ export default function MwhStockLookup({ onBack }) {
     const enriched = reqRows.map((row) => {
       const entry = sapItems && sapItems[row.__normCode];
       const hasMatch = Boolean(entry);
-      const warehouseQty = entry ? Math.round(entry.qtys?.[selectedBranch] || 0) : 0;
+      const warehouseQty = getItemBranchQty(entry, selectedBranch, selectedLocations);
       const reqQtyVal = reqQtyHeader ? parseNumber(row[reqQtyHeader]) : 0;
 
       // Color status: 'zero' (Red), 'shortage' (< Req Qty -> Yellow/Amber), 'available' (>= Req Qty -> Green)
@@ -555,7 +589,7 @@ export default function MwhStockLookup({ onBack }) {
         zeroCount
       }
     };
-  }, [reqRows, reqHeaders, sapItems, selectedBranch, threshold, compareMode, reqViewFilter]);
+  }, [reqRows, reqHeaders, sapItems, selectedBranch, selectedLocations, threshold, compareMode, reqViewFilter]);
 
   // Export Single-File Branch Stock Excel
   const handleDownloadBranchExcel = async () => {
@@ -1236,31 +1270,120 @@ export default function MwhStockLookup({ onBack }) {
             ))}
           </div>
 
-          {/* Search & Product Head Filter (in Single-File SAP Explorer mode) */}
-          {!isRequirementMode && sapItems && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1 border-t border-slate-100 dark:border-slate-800">
-              <div className="relative">
-                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                <input
-                  type="text"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Search item code, name, group..."
-                  className="w-full pl-8 pr-3 py-1.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs outline-none focus:border-blue-500"
-                />
+          {/* Search, Product Head & Storage Location Multi-Select */}
+          {sapItems && (
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1 border-t border-slate-100 dark:border-slate-800">
+              {!isRequirementMode && (
+                <div className="relative">
+                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="Search item code, name..."
+                    className="w-full pl-8 pr-3 py-1.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs outline-none focus:border-blue-500"
+                  />
+                </div>
+              )}
+
+              {!isRequirementMode && (
+                <select
+                  value={selectedProductHead}
+                  onChange={(e) => setSelectedProductHead(e.target.value)}
+                  className="w-full px-3 py-1.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs outline-none"
+                >
+                  <option value="ALL">All Product Heads ({productHeads.length})</option>
+                  {productHeads.map((ph) => (
+                    <option key={ph} value={ph}>
+                      {ph}
+                    </option>
+                  ))}
+                </select>
+              )}
+
+              {/* Storage Location Multi-Select Dropdown */}
+              <div className="relative" ref={locMenuRef}>
+                <button
+                  type="button"
+                  onClick={() => setIsLocMenuOpen((o) => !o)}
+                  className={`w-full px-3 py-1.5 rounded-xl border text-xs flex items-center justify-between gap-2 cursor-pointer transition-all ${
+                    selectedLocations.length > 0
+                      ? "bg-blue-50 dark:bg-blue-950/60 border-blue-400 text-blue-700 dark:text-blue-300 font-semibold"
+                      : "bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200"
+                  }`}
+                >
+                  <span className="flex items-center gap-1.5 truncate">
+                    <MapPin className="w-3.5 h-3.5 shrink-0" />
+                    <span className="truncate">
+                      {selectedLocations.length === 0
+                        ? `All Locations (${allStorageLocations.length})`
+                        : selectedLocations.length <= 2
+                        ? `Loc: ${selectedLocations.join(", ")}`
+                        : `${selectedLocations.length} Locations Selected`}
+                    </span>
+                  </span>
+                  <ChevronDown className="w-3.5 h-3.5 shrink-0 opacity-70" />
+                </button>
+
+                {isLocMenuOpen && (
+                  <div className="absolute right-0 mt-1.5 w-64 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-xl z-40 p-2.5 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <input
+                        type="text"
+                        value={locSearch}
+                        onChange={(e) => setLocSearch(e.target.value)}
+                        placeholder="Search loc (e.g. 5200, 2100)..."
+                        className="w-full px-2.5 py-1 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-xs outline-none focus:border-blue-500"
+                      />
+                      {selectedLocations.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setSelectedLocations([])}
+                          className="text-[11px] font-semibold text-blue-600 hover:underline whitespace-nowrap cursor-pointer"
+                        >
+                          All
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="max-h-52 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800">
+                      <label className="flex items-center gap-2 px-2 py-1.5 hover:bg-slate-50 dark:hover:bg-slate-800 rounded cursor-pointer text-xs font-semibold text-slate-700 dark:text-slate-200">
+                        <input
+                          type="checkbox"
+                          checked={selectedLocations.length === 0}
+                          onChange={() => setSelectedLocations([])}
+                          className="rounded accent-[#1F3864]"
+                        />
+                        <span>All Locations (Combined)</span>
+                      </label>
+
+                      {allStorageLocations
+                        .filter((l) => l.toLowerCase().includes(locSearch.trim().toLowerCase()))
+                        .map((loc) => {
+                          const checked = selectedLocations.includes(loc);
+                          return (
+                            <label
+                              key={loc}
+                              className="flex items-center gap-2 px-2 py-1.5 hover:bg-slate-50 dark:hover:bg-slate-800 rounded cursor-pointer text-xs font-mono text-slate-700 dark:text-slate-200"
+                            >
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                onChange={() => {
+                                  setSelectedLocations((prev) =>
+                                    prev.includes(loc) ? prev.filter((x) => x !== loc) : [...prev, loc]
+                                  );
+                                }}
+                                className="rounded accent-[#1F3864]"
+                              />
+                              <span>{loc}</span>
+                            </label>
+                          );
+                        })}
+                    </div>
+                  </div>
+                )}
               </div>
-              <select
-                value={selectedProductHead}
-                onChange={(e) => setSelectedProductHead(e.target.value)}
-                className="w-full px-3 py-1.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs outline-none"
-              >
-                <option value="ALL">All Product Heads ({productHeads.length})</option>
-                {productHeads.map((ph) => (
-                  <option key={ph} value={ph}>
-                    {ph}
-                  </option>
-                ))}
-              </select>
             </div>
           )}
         </div>
