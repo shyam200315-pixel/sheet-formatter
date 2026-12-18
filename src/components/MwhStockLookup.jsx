@@ -10,14 +10,18 @@ import {
   ArrowLeft,
   Trash2,
   Filter,
-  Sparkles
+  Sparkles,
+  Search,
+  X,
+  Building2
 } from "lucide-react";
 import toast from "react-hot-toast";
 import ExcelJS from "exceljs";
 import { saveAs } from "file-saver";
 import * as XLSX from "xlsx";
 
-const SAP_CACHE_KEY = "mwh_sap_stock_lookup_v1";
+const SAP_CACHE_KEY = "mwh_sap_stock_lookup_v2";
+const SAP_CACHE_KEY_V1 = "mwh_sap_stock_lookup_v1";
 
 function openDashboardDB() {
   return new Promise((resolve, reject) => {
@@ -58,13 +62,24 @@ async function saveSapCache(payload) {
 async function loadSapCache() {
   try {
     const db = await openDashboardDB();
-    return await new Promise((resolve, reject) => {
+    const v2 = await new Promise((resolve, reject) => {
       const tx = db.transaction("deadStockSalesData", "readonly");
       const store = tx.objectStore("deadStockSalesData");
       const req = store.get(SAP_CACHE_KEY);
       req.onsuccess = () => resolve(req.result || null);
       req.onerror = () => reject(req.error);
     });
+    if (v2) return { version: 2, data: v2 };
+
+    const v1 = await new Promise((resolve, reject) => {
+      const tx = db.transaction("deadStockSalesData", "readonly");
+      const store = tx.objectStore("deadStockSalesData");
+      const req = store.get(SAP_CACHE_KEY_V1);
+      req.onsuccess = () => resolve(req.result || null);
+      req.onerror = () => reject(req.error);
+    });
+    if (v1) return { version: 1, data: v1 };
+    return null;
   } catch (e) {
     return null;
   }
@@ -76,9 +91,10 @@ async function clearSapCache() {
     await new Promise((resolve, reject) => {
       const tx = db.transaction("deadStockSalesData", "readwrite");
       const store = tx.objectStore("deadStockSalesData");
-      const req = store.delete(SAP_CACHE_KEY);
-      req.onsuccess = () => resolve();
-      req.onerror = () => reject(req.error);
+      store.delete(SAP_CACHE_KEY);
+      store.delete(SAP_CACHE_KEY_V1);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
     });
   } catch (e) {}
 }
@@ -99,12 +115,15 @@ function parseNumber(val) {
 }
 
 export default function MwhStockLookup({ onBack }) {
-  // File 1: Master SAP Stock lookup { [normalizedCode]: summedQty }
-  const [sapStockMap, setSapStockMap] = useState(null);
-  const [sapMeta, setSapMeta] = useState(null); // { fileName, uniqueItems, totalRows, savedAt }
+  // File 1: Master SAP Stock multi-branch data
+  // sapItems: { [normCode]: { code, normCode, productHead, groupName, masterCarton, item, qtys: { [branch]: number } } }
+  const [sapItems, setSapItems] = useState(null);
+  const [sapBranches, setSapBranches] = useState([]);
+  const [selectedBranch, setSelectedBranch] = useState("Stovekraft MWH");
+  const [sapMeta, setSapMeta] = useState(null); // { fileName, uniqueItems, totalRows, savedAt, isLegacyV1 }
   const [isParsingSap, setIsParsingSap] = useState(false);
 
-  // File 2: Requirement / Rate File
+  // File 2 (Optional): Requirement / Rate File
   const [reqRows, setReqRows] = useState([]);
   const [reqHeaders, setReqHeaders] = useState([]);
   const [reqFileName, setReqFileName] = useState("");
@@ -113,19 +132,43 @@ export default function MwhStockLookup({ onBack }) {
   // Filter Tuning
   const [threshold, setThreshold] = useState(3000);
   const [compareMode, setCompareMode] = useState(">="); // '>=' | '>'
+  const [searchQuery, setSearchQuery] = useState("");
+  const [selectedProductHead, setSelectedProductHead] = useState("ALL");
   const [isExporting, setIsExporting] = useState(false);
 
   // Load cached SAP lookup on mount
   useEffect(() => {
-    loadSapCache().then((cached) => {
-      if (cached && cached.map) {
-        setSapStockMap(cached.map);
-        setSapMeta(cached.meta || null);
+    loadSapCache().then((res) => {
+      if (!res || !res.data) return;
+      if (res.version === 2 && res.data.items) {
+        const branches = res.data.branches || ["Stovekraft MWH"];
+        setSapItems(res.data.items);
+        setSapBranches(branches);
+        setSelectedBranch(branches.includes("Stovekraft MWH") ? "Stovekraft MWH" : branches[0] || "");
+        setSapMeta(res.data.meta || null);
+      } else if (res.version === 1 && res.data.map) {
+        // Hydrate legacy v1 cache cleanly
+        const items = {};
+        Object.entries(res.data.map).forEach(([normCode, qty]) => {
+          items[normCode] = {
+            code: normCode,
+            normCode,
+            productHead: "",
+            groupName: "",
+            masterCarton: "",
+            item: "",
+            qtys: { "Stovekraft MWH": qty }
+          };
+        });
+        setSapItems(items);
+        setSapBranches(["Stovekraft MWH"]);
+        setSelectedBranch("Stovekraft MWH");
+        setSapMeta({ ...(res.data.meta || {}), isLegacyV1: true });
       }
     });
   }, []);
 
-  // Parse File 1: Master SAP Stock File
+  // Parse File 1: Master SAP Stock File (All Branches)
   const handleSapUpload = (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -148,6 +191,10 @@ export default function MwhStockLookup({ onBack }) {
         let headerIdx = -1;
         let itemCodeCol = -1;
         let storageLocCol = -1;
+        let productHeadCol = -1;
+        let groupNameCol = -1;
+        let masterCartonCol = -1;
+        let itemDescCol = -1;
 
         for (let i = 0; i < Math.min(10, rows.length); i++) {
           const r = rows[i] || [];
@@ -156,6 +203,10 @@ export default function MwhStockLookup({ onBack }) {
             headerIdx = i;
             itemCodeCol = icIdx;
             storageLocCol = r.findIndex((c) => String(c).trim().toLowerCase().includes("storage_location"));
+            productHeadCol = r.findIndex((c) => String(c).trim().toLowerCase() === "product head");
+            groupNameCol = r.findIndex((c) => String(c).trim().toLowerCase() === "group name");
+            masterCartonCol = r.findIndex((c) => String(c).trim().toLowerCase().includes("master_carton"));
+            itemDescCol = r.findIndex((c) => String(c).trim().toLowerCase() === "item");
             break;
           }
         }
@@ -164,22 +215,26 @@ export default function MwhStockLookup({ onBack }) {
           throw new Error("Could not find 'item_code' header column in SAP Stock file.");
         }
 
-        // Identify 'Stovekraft MWH' column from branch banner row (above headerIdx, usually Row 0)
-        let mwhCol = -1;
-        for (let b = 0; b < headerIdx; b++) {
-          const bannerRow = rows[b] || [];
-          const idx = bannerRow.findIndex((c) => String(c).trim().toLowerCase().includes("stovekraft mwh"));
-          if (idx !== -1) {
-            mwhCol = idx;
-            break;
+        // Detect ALL branch columns from banner row(s) above headerIdx
+        const headerRow = rows[headerIdx] || [];
+        const bannerRow = headerIdx > 0 ? rows[headerIdx - 1] || [] : [];
+        const branchCols = []; // [{ name, col }]
+
+        const maxCols = Math.max(headerRow.length, bannerRow.length);
+        for (let c = 0; c < maxCols; c++) {
+          const hText = String(headerRow[c] || "").trim().toLowerCase();
+          const bText = String(bannerRow[c] || "").trim();
+          const isStockQtyCol = hText.includes("total stock qty") || (c > Math.max(itemCodeCol, storageLocCol) && bText && bText.toLowerCase() !== "plant name");
+          if (isStockQtyCol) {
+            const branchName = bText || String(headerRow[c] || `Branch_${c}`).trim();
+            if (branchName && branchName.toLowerCase() !== "plant name") {
+              branchCols.push({ name: branchName, col: c });
+            }
           }
         }
-        // Fallback: check header row itself if banner is absent
-        if (mwhCol === -1) {
-          mwhCol = (rows[headerIdx] || []).findIndex((c) => String(c).trim().toLowerCase().includes("stovekraft mwh"));
-        }
-        if (mwhCol === -1) {
-          throw new Error("Could not find 'Stovekraft MWH' column in the SAP Stock sheet.");
+
+        if (branchCols.length === 0) {
+          throw new Error("Could not detect any branch stock columns (e.g. Gujarat, Stovekraft MWH) in SAP Stock sheet.");
         }
 
         // Build vertical merge map for item_code column so merged Storage_Location rows inherit parent item_code
@@ -196,7 +251,7 @@ export default function MwhStockLookup({ onBack }) {
           }
         }
 
-        const aggMap = {};
+        const itemsMap = {};
         let lastCode = "";
         let processedRows = 0;
 
@@ -223,22 +278,55 @@ export default function MwhStockLookup({ onBack }) {
 
           if (!normCode) continue;
 
-          const qty = parseNumber(r[mwhCol]);
-          aggMap[normCode] = (aggMap[normCode] || 0) + qty;
+          if (!itemsMap[normCode]) {
+            const cleanDisplay = rawCodeCell.replace(/\.0$/, "") || normCode;
+            const qtys = {};
+            branchCols.forEach((b) => {
+              qtys[b.name] = 0;
+            });
+            itemsMap[normCode] = {
+              code: cleanDisplay,
+              normCode,
+              productHead: productHeadCol !== -1 ? String(r[productHeadCol] || "").trim() : "",
+              groupName: groupNameCol !== -1 ? String(r[groupNameCol] || "").trim() : "",
+              masterCarton: masterCartonCol !== -1 ? r[masterCartonCol] : "",
+              item: itemDescCol !== -1 ? String(r[itemDescCol] || "").trim() : "",
+              qtys
+            };
+          } else {
+            // Fill metadata if initial row was blank
+            const entry = itemsMap[normCode];
+            if (!entry.productHead && productHeadCol !== -1) entry.productHead = String(r[productHeadCol] || "").trim();
+            if (!entry.groupName && groupNameCol !== -1) entry.groupName = String(r[groupNameCol] || "").trim();
+            if (entry.masterCarton === "" && masterCartonCol !== -1) entry.masterCarton = r[masterCartonCol];
+            if (!entry.item && itemDescCol !== -1) entry.item = String(r[itemDescCol] || "").trim();
+          }
+
+          const targetQtys = itemsMap[normCode].qtys;
+          for (const b of branchCols) {
+            targetQtys[b.name] += parseNumber(r[b.col]);
+          }
           processedRows++;
         }
 
+        const branchNames = branchCols.map((b) => b.name);
         const meta = {
           fileName: file.name,
-          uniqueItems: Object.keys(aggMap).length,
+          uniqueItems: Object.keys(itemsMap).length,
           totalRows: processedRows,
-          savedAt: new Date().toLocaleString("en-IN")
+          branches: branchNames,
+          savedAt: new Date().toLocaleString("en-IN"),
+          isLegacyV1: false
         };
 
-        setSapStockMap(aggMap);
+        setSapItems(itemsMap);
+        setSapBranches(branchNames);
+        if (!branchNames.includes(selectedBranch)) {
+          setSelectedBranch(branchNames.includes("Stovekraft MWH") ? "Stovekraft MWH" : branchNames[0]);
+        }
         setSapMeta(meta);
-        await saveSapCache({ map: aggMap, meta });
-        toast.success(`Loaded SAP Stock: ${meta.uniqueItems.toLocaleString()} unique items cached!`);
+        await saveSapCache({ items: itemsMap, branches: branchNames, meta });
+        toast.success(`Loaded SAP Stock: ${meta.uniqueItems.toLocaleString()} items across ${branchNames.length} branches!`);
       } catch (err) {
         console.error("SAP parse error:", err);
         toast.error(err.message || "Failed to parse Master SAP Stock file.");
@@ -308,14 +396,77 @@ export default function MwhStockLookup({ onBack }) {
     reader.readAsArrayBuffer(file);
   };
 
-  // Enrich Requirement rows with MWH stock & evaluate threshold
+  // Unique Product Heads from SAP Stock for category filtering
+  const productHeads = useMemo(() => {
+    if (!sapItems) return [];
+    const set = new Set();
+    Object.values(sapItems).forEach((it) => {
+      if (it.productHead) set.add(it.productHead);
+    });
+    return Array.from(set).sort();
+  }, [sapItems]);
+
+  // Single-File SAP Branch Explorer Mode: filter SAP items by selectedBranch + threshold + search + productHead
+  const { sapFilteredRows, sapExplorerStats } = useMemo(() => {
+    if (!sapItems || !selectedBranch) {
+      return {
+        sapFilteredRows: [],
+        sapExplorerStats: { totalItems: 0, inStockCount: 0, meetingCount: 0, totalFilteredQty: 0 }
+      };
+    }
+
+    const thresh = Number(threshold) || 0;
+    const isMatch = (qty) => (compareMode === ">" ? qty > thresh : qty >= thresh);
+    const q = searchQuery.trim().toLowerCase();
+
+    const allItems = Object.values(sapItems);
+    let inStockCount = 0;
+    let totalFilteredQty = 0;
+    const matching = [];
+
+    for (const it of allItems) {
+      const branchQty = Math.round(it.qtys?.[selectedBranch] || 0);
+      if (branchQty > 0) inStockCount++;
+
+      if (!isMatch(branchQty)) continue;
+      if (selectedProductHead !== "ALL" && it.productHead !== selectedProductHead) continue;
+      if (q) {
+        const hay = `${it.code} ${it.item} ${it.groupName} ${it.productHead}`.toLowerCase();
+        if (!hay.includes(q)) continue;
+      }
+
+      totalFilteredQty += branchQty;
+      matching.push({
+        ...it,
+        branchQty,
+        totalQty: Math.round(it.qtys?.Total ?? branchQty)
+      });
+    }
+
+    matching.sort((a, b) => b.branchQty - a.branchQty);
+
+    return {
+      sapFilteredRows: matching,
+      sapExplorerStats: {
+        totalItems: allItems.length,
+        inStockCount,
+        meetingCount: matching.length,
+        totalFilteredQty
+      }
+    };
+  }, [sapItems, selectedBranch, threshold, compareMode, searchQuery, selectedProductHead]);
+
+  const isRequirementMode = reqRows.length > 0;
+
+  // Enrich Requirement rows with selected branch stock & evaluate threshold
   const { enrichedRows, filteredRows, stats } = useMemo(() => {
     const thresh = Number(threshold) || 0;
     const isMatch = (qty) => (compareMode === ">" ? qty > thresh : qty >= thresh);
 
     const enriched = reqRows.map((row) => {
-      const hasMatch = sapStockMap && Object.prototype.hasOwnProperty.call(sapStockMap, row.__normCode);
-      const warehouseQty = hasMatch ? Math.round(sapStockMap[row.__normCode]) : 0;
+      const entry = sapItems && sapItems[row.__normCode];
+      const hasMatch = Boolean(entry);
+      const warehouseQty = entry ? Math.round(entry.qtys?.[selectedBranch] || 0) : 0;
       return {
         ...row,
         warehouseQty,
@@ -341,11 +492,147 @@ export default function MwhStockLookup({ onBack }) {
         zeroCount
       }
     };
-  }, [reqRows, sapStockMap, threshold, compareMode]);
+  }, [reqRows, sapItems, selectedBranch, threshold, compareMode]);
+
+  // Export Single-File Branch Stock Excel
+  const handleDownloadBranchExcel = async () => {
+    if (!sapItems || sapFilteredRows.length === 0) {
+      toast.error("No matching items to export!");
+      return;
+    }
+
+    setIsExporting(true);
+    try {
+      const workbook = new ExcelJS.Workbook();
+      const threshNum = Math.max(0, Number(threshold) || 0);
+      const cleanBranch = selectedBranch.replace(/[^\w]+/g, "_");
+      const sheetTitle = `${cleanBranch}_${threshNum}_Plus`.slice(0, 31);
+      const ws = workbook.addWorksheet(sheetTitle, { views: [{ state: "frozen", ySplit: 1 }] });
+
+      const headers = [
+        "Item Code",
+        "Item Description",
+        "Product Head",
+        "Group Name",
+        "Master Carton",
+        `${selectedBranch} Qty`,
+        "Total Stock"
+      ];
+
+      ws.columns = [
+        { header: headers[0], width: 16 },
+        { header: headers[1], width: 46 },
+        { header: headers[2], width: 20 },
+        { header: headers[3], width: 24 },
+        { header: headers[4], width: 14 },
+        { header: headers[5], width: 18 },
+        { header: headers[6], width: 16 }
+      ];
+
+      const hRow = ws.getRow(1);
+      hRow.height = 24;
+      hRow.eachCell((cell) => {
+        cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF1F3864" } };
+        cell.font = { name: "Calibri", size: 11, bold: true, color: { argb: "FFFFFFFF" } };
+        cell.alignment = { horizontal: "center", vertical: "middle" };
+        cell.border = {
+          top: { style: "thin", color: { argb: "FFD3D3D3" } },
+          bottom: { style: "thin", color: { argb: "FFD3D3D3" } },
+          left: { style: "thin", color: { argb: "FFD3D3D3" } },
+          right: { style: "thin", color: { argb: "FFD3D3D3" } }
+        };
+      });
+
+      sapFilteredRows.forEach((it, idx) => {
+        const excelRowIdx = idx + 2;
+        const row = ws.addRow([
+          it.code,
+          it.item,
+          it.productHead,
+          it.groupName,
+          it.masterCarton !== "" ? parseNumber(it.masterCarton) : "",
+          it.branchQty,
+          it.totalQty
+        ]);
+        row.height = 20;
+        const isZebra = excelRowIdx % 2 === 1;
+
+        row.eachCell((cell, colNumber) => {
+          cell.font = { name: "Calibri", size: 11 };
+          cell.border = {
+            top: { style: "thin", color: { argb: "FFE5E7EB" } },
+            bottom: { style: "thin", color: { argb: "FFE5E7EB" } },
+            left: { style: "thin", color: { argb: "FFE5E7EB" } },
+            right: { style: "thin", color: { argb: "FFE5E7EB" } }
+          };
+
+          if (colNumber === 6) {
+            cell.numFmt = "#,##0";
+            cell.alignment = { horizontal: "right", vertical: "middle" };
+            cell.font = { name: "Calibri", size: 11, bold: true, color: { argb: "FF276221" } };
+          } else if (colNumber === 5 || colNumber === 7) {
+            cell.numFmt = "#,##0";
+            cell.alignment = { horizontal: "right", vertical: "middle" };
+          } else if (colNumber === 2) {
+            cell.alignment = { horizontal: "left", vertical: "middle" };
+          } else {
+            cell.alignment = { horizontal: "center", vertical: "middle" };
+          }
+
+          if (isZebra) {
+            cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFF5F7FA" } };
+          }
+        });
+      });
+
+      const lastDataRow = Math.max(2, sapFilteredRows.length + 1);
+      const tRow = ws.addRow([
+        "TOTAL",
+        { formula: `COUNTA(A2:A${lastDataRow})` },
+        "",
+        "",
+        "",
+        { formula: `SUM(F2:F${lastDataRow})` },
+        { formula: `SUM(G2:G${lastDataRow})` }
+      ]);
+      tRow.height = 24;
+      tRow.eachCell((cell, colNumber) => {
+        cell.font = { name: "Calibri", size: 11, bold: true };
+        cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFD9E1F2" } };
+        cell.border = {
+          top: { style: "medium", color: { argb: "FF1F3864" } },
+          bottom: { style: "medium", color: { argb: "FF1F3864" } },
+          left: { style: "thin", color: { argb: "FFD3D3D3" } },
+          right: { style: "thin", color: { argb: "FFD3D3D3" } }
+        };
+        if (colNumber >= 5) {
+          cell.numFmt = "#,##0";
+          cell.alignment = { horizontal: "right", vertical: "middle" };
+        } else {
+          cell.alignment = { horizontal: "center", vertical: "middle" };
+        }
+      });
+
+      ws.autoFilter = {
+        from: { row: 1, column: 1 },
+        to: { row: lastDataRow, column: headers.length }
+      };
+
+      const outName = `${cleanBranch}_Stock_${threshNum}_Plus.xlsx`;
+      const buffer = await workbook.xlsx.writeBuffer();
+      saveAs(new Blob([buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }), outName);
+      toast.success(`Downloaded ${outName}!`);
+    } catch (err) {
+      console.error("Branch Excel export error:", err);
+      toast.error("Failed to export Branch Stock Excel.");
+    } finally {
+      setIsExporting(false);
+    }
+  };
 
   // Export formatted 2-sheet Excel matching exact screenshot & spec
   const handleProcessAndDownload = async () => {
-    if (!sapStockMap) {
+    if (!sapItems) {
       toast.error("Please upload Master SAP Stock File (File 1) first!");
       return;
     }
@@ -647,22 +934,67 @@ export default function MwhStockLookup({ onBack }) {
           </div>
           <div>
             <h1 className="text-xl font-bold text-slate-900 dark:text-white">
-              MWH Stock Lookup &amp; Bulk Filter
+              SAP &amp; MWH Stock Explorer
             </h1>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Match Requirement items with Stovekraft MWH warehouse stock &amp; export formatted 2-sheet Excel.
+              Explore any branch stock (Gujarat, MP, Stovekraft MWH) directly from SAP file, or optionally match a Requirement file.
             </p>
           </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
+          {/* Compact File 2 Side Icon / Pill */}
+          {!isRequirementMode ? (
+            <label
+              title="Optional: Upload Requirement / Rate File (File 2) to match & export 2-sheet Excel"
+              className="px-3 py-2 bg-indigo-50 dark:bg-indigo-950/50 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 border border-indigo-200 dark:border-indigo-800 text-indigo-700 dark:text-indigo-300 font-semibold text-xs rounded-xl transition-all flex items-center gap-1.5 cursor-pointer"
+            >
+              <FileSpreadsheet className="w-4 h-4" />
+              <span>{isParsingReq ? "Parsing..." : "+ Requirement File"}</span>
+              <input type="file" accept=".xlsx,.xls" onChange={handleReqUpload} className="hidden" />
+            </label>
+          ) : (
+            <div className="flex items-center gap-1.5 px-3 py-1.5 bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200 dark:border-indigo-800 rounded-xl text-xs text-indigo-700 dark:text-indigo-300">
+              <FileSpreadsheet className="w-3.5 h-3.5 shrink-0" />
+              <span className="font-semibold max-w-[160px] truncate" title={reqFileName}>
+                {reqFileName}
+              </span>
+              <label title="Replace Requirement File" className="p-1 hover:bg-indigo-200/60 dark:hover:bg-indigo-800/60 rounded cursor-pointer">
+                <Upload className="w-3 h-3" />
+                <input type="file" accept=".xlsx,.xls" onChange={handleReqUpload} className="hidden" />
+              </label>
+              <button
+                type="button"
+                title="Clear Requirement File & return to SAP Explorer"
+                onClick={() => {
+                  setReqRows([]);
+                  setReqHeaders([]);
+                  setReqFileName("");
+                  toast.success("Switched back to Single-File SAP Explorer");
+                }}
+                className="p-1 hover:bg-rose-100 dark:hover:bg-rose-900/50 text-rose-500 rounded cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
+
+          {/* Download Excel (adapts to current mode) */}
           <button
-            onClick={handleProcessAndDownload}
-            disabled={!sapStockMap || enrichedRows.length === 0 || isExporting}
+            onClick={isRequirementMode ? handleProcessAndDownload : handleDownloadBranchExcel}
+            disabled={
+              !sapItems ||
+              isExporting ||
+              (isRequirementMode ? enrichedRows.length === 0 : sapFilteredRows.length === 0)
+            }
             className="px-4 py-2 bg-[#1F3864] hover:bg-[#16294a] disabled:opacity-50 text-white font-semibold text-xs rounded-xl shadow-sm transition-all flex items-center gap-2 cursor-pointer"
           >
             <Download className="w-4 h-4" />
-            {isExporting ? "Generating..." : "Process & Download Excel"}
+            {isExporting
+              ? "Generating..."
+              : isRequirementMode
+              ? "Process & Download Excel"
+              : `Download ${selectedBranch || "Branch"} Excel`}
           </button>
 
           {onBack && (
@@ -676,10 +1008,10 @@ export default function MwhStockLookup({ onBack }) {
         </div>
       </div>
 
-      {/* Upload Cards + Threshold Controls */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-        {/* File 1: Master SAP Stock */}
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-xs space-y-3">
+      {/* Main Controls: File 1 (SAP Stock) + Branch & Threshold Controls */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+        {/* File 1: Master SAP Stock (5 cols) */}
+        <div className="lg:col-span-5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-xs space-y-3">
           <div className="flex items-center justify-between">
             <span className="px-2.5 py-0.5 bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 text-[11px] font-semibold rounded-lg border border-blue-200 dark:border-blue-800">
               FILE 1 • MASTER SAP STOCK
@@ -688,7 +1020,8 @@ export default function MwhStockLookup({ onBack }) {
               <button
                 onClick={async () => {
                   await clearSapCache();
-                  setSapStockMap(null);
+                  setSapItems(null);
+                  setSapBranches([]);
                   setSapMeta(null);
                   toast.success("Cleared cached SAP Stock");
                 }}
@@ -711,51 +1044,69 @@ export default function MwhStockLookup({ onBack }) {
           </label>
 
           {sapMeta && (
-            <div className="p-2.5 bg-emerald-50/80 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-900/50 rounded-xl text-[11px] text-emerald-800 dark:text-emerald-300 space-y-0.5">
+            <div className="p-2.5 bg-emerald-50/80 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-900/50 rounded-xl text-[11px] text-emerald-800 dark:text-emerald-300 space-y-1">
               <div className="font-semibold flex items-center gap-1">
-                <CheckCircle2 className="w-3.5 h-3.5" /> Cached: {sapMeta.fileName}
+                <CheckCircle2 className="w-3.5 h-3.5 shrink-0" /> Cached: {sapMeta.fileName}
               </div>
               <div>
                 {sapMeta.uniqueItems.toLocaleString()} unique items • {sapMeta.totalRows.toLocaleString()} SAP rows
               </div>
+              {sapMeta.isLegacyV1 ? (
+                <div className="text-amber-700 dark:text-amber-300 font-medium pt-0.5">
+                  Re-upload SAP file once to unlock Gujarat, MP &amp; all branches.
+                </div>
+              ) : sapBranches.length > 0 && (
+                <div className="flex flex-wrap gap-1 pt-0.5">
+                  {sapBranches.map((b) => (
+                    <span
+                      key={b}
+                      className="px-1.5 py-0.5 bg-white/70 dark:bg-slate-900/60 border border-emerald-200 dark:border-emerald-800 rounded text-[10px] font-medium"
+                    >
+                      {b}
+                    </span>
+                  ))}
+                </div>
+              )}
             </div>
           )}
         </div>
 
-        {/* File 2: Requirement / Rate File */}
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-xs space-y-3">
-          <span className="inline-block px-2.5 py-0.5 bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 text-[11px] font-semibold rounded-lg border border-indigo-200 dark:border-indigo-800">
-            FILE 2 • REQUIREMENT / RATE FILE
-          </span>
-
-          <label className="block border-2 border-dashed border-slate-200 dark:border-slate-700 hover:border-indigo-400 rounded-xl p-4 text-center cursor-pointer transition-all bg-slate-50/50 dark:bg-slate-800/30">
-            <FileSpreadsheet className="w-6 h-6 mx-auto text-indigo-500 mb-1.5" />
-            <span className="block text-xs font-semibold text-slate-800 dark:text-slate-200">
-              {isParsingReq ? "Parsing Requirement File..." : reqFileName ? "Replace Requirement File (.xlsx)" : "Upload Requirement File (.xlsx)"}
+        {/* Branch & Threshold Controls (7 cols) */}
+        <div className="lg:col-span-7 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-xs space-y-3.5">
+          <div className="flex items-center justify-between flex-wrap gap-2">
+            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 text-[11px] font-semibold rounded-lg border border-amber-200 dark:border-amber-800">
+              <Filter className="w-3 h-3" /> BRANCH &amp; STOCK FILTER
             </span>
-            <span className="block text-[11px] text-slate-400 mt-0.5">
-              e.g. Institutional_Bulk_Rates_18-12-2026.xlsx
+            <span className="text-[11px] font-medium text-slate-400">
+              {isRequirementMode ? "Mode: Requirement File Match" : "Mode: Direct SAP Branch Explorer"}
             </span>
-            <input type="file" accept=".xlsx,.xls" onChange={handleReqUpload} className="hidden" />
-          </label>
+          </div>
 
-          {reqFileName && (
-            <div className="p-2.5 bg-indigo-50/80 dark:bg-indigo-950/30 border border-indigo-200 dark:border-indigo-900/50 rounded-xl text-[11px] text-indigo-800 dark:text-indigo-300">
-              <div className="font-semibold flex items-center gap-1">
-                <CheckCircle2 className="w-3.5 h-3.5" /> Loaded: {reqFileName}
-              </div>
-              <div>{reqRows.length.toLocaleString()} requirement rows</div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            {/* Branch Dropdown */}
+            <div>
+              <label className="text-[11px] font-medium text-slate-500 flex items-center gap-1 mb-1">
+                <Building2 className="w-3 h-3" /> Branch / Warehouse
+              </label>
+              <select
+                value={selectedBranch}
+                onChange={(e) => setSelectedBranch(e.target.value)}
+                disabled={sapBranches.length === 0}
+                className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold outline-none focus:border-blue-500"
+              >
+                {sapBranches.length === 0 ? (
+                  <option value="Stovekraft MWH">Upload SAP file first</option>
+                ) : (
+                  sapBranches.map((b) => (
+                    <option key={b} value={b}>
+                      {b}
+                    </option>
+                  ))
+                )}
+              </select>
             </div>
-          )}
-        </div>
 
-        {/* Threshold Settings */}
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-xs space-y-3">
-          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 text-[11px] font-semibold rounded-lg border border-amber-200 dark:border-amber-800">
-            <Filter className="w-3 h-3" /> MWH STOCK THRESHOLD
-          </span>
-
-          <div className="grid grid-cols-2 gap-3">
+            {/* Threshold Input */}
             <div>
               <label className="text-[11px] font-medium text-slate-500 block mb-1">Min Stock Qty</label>
               <input
@@ -766,6 +1117,8 @@ export default function MwhStockLookup({ onBack }) {
                 className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-sm font-mono font-bold outline-none focus:border-indigo-500"
               />
             </div>
+
+            {/* Comparison Mode */}
             <div>
               <label className="text-[11px] font-medium text-slate-500 block mb-1">Comparison</label>
               <select
@@ -779,8 +1132,10 @@ export default function MwhStockLookup({ onBack }) {
             </div>
           </div>
 
-          <div className="flex flex-wrap gap-1.5 pt-1">
-            {[1000, 1600, 2000, 3000, 5000].map((preset) => (
+          {/* Preset Qty Pills */}
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-[11px] text-slate-400 mr-1">Quick Qty:</span>
+            {[100, 500, 1000, 1600, 3000, 5000].map((preset) => (
               <button
                 key={preset}
                 type="button"
@@ -795,20 +1150,48 @@ export default function MwhStockLookup({ onBack }) {
               </button>
             ))}
           </div>
+
+          {/* Search & Product Head Filter (in Single-File SAP Explorer mode) */}
+          {!isRequirementMode && sapItems && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1 border-t border-slate-100 dark:border-slate-800">
+              <div className="relative">
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Search item code, name, group..."
+                  className="w-full pl-8 pr-3 py-1.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs outline-none focus:border-blue-500"
+                />
+              </div>
+              <select
+                value={selectedProductHead}
+                onChange={(e) => setSelectedProductHead(e.target.value)}
+                className="w-full px-3 py-1.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs outline-none"
+              >
+                <option value="ALL">All Product Heads ({productHeads.length})</option>
+                {productHeads.map((ph) => (
+                  <option key={ph} value={ph}>
+                    {ph}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
         </div>
       </div>
 
       {/* KPI Summary Cards */}
-      {enrichedRows.length > 0 && (
+      {isRequirementMode ? (
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
           <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 shadow-xs">
-            <span className="text-[11px] font-medium uppercase text-slate-400 block">Total Rows</span>
+            <span className="text-[11px] font-medium uppercase text-slate-400 block">Requirement Rows</span>
             <span className="text-2xl font-bold text-slate-900 dark:text-white mt-1 block">
               {stats.totalRows.toLocaleString()}
             </span>
           </div>
           <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 shadow-xs">
-            <span className="text-[11px] font-medium uppercase text-slate-400 block">Matched (&gt;0 Stock)</span>
+            <span className="text-[11px] font-medium uppercase text-slate-400 block">Matched (&gt;0 in {selectedBranch})</span>
             <span className="text-2xl font-bold text-blue-600 dark:text-blue-400 mt-1 block">
               {stats.matchedCount.toLocaleString()}
             </span>
@@ -828,50 +1211,137 @@ export default function MwhStockLookup({ onBack }) {
             </span>
           </div>
         </div>
+      ) : sapItems && (
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 shadow-xs">
+            <span className="text-[11px] font-medium uppercase text-slate-400 block">Total SAP Items</span>
+            <span className="text-2xl font-bold text-slate-900 dark:text-white mt-1 block">
+              {sapExplorerStats.totalItems.toLocaleString()}
+            </span>
+          </div>
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 shadow-xs">
+            <span className="text-[11px] font-medium uppercase text-slate-400 block">In Stock ({selectedBranch})</span>
+            <span className="text-2xl font-bold text-blue-600 dark:text-blue-400 mt-1 block">
+              {sapExplorerStats.inStockCount.toLocaleString()}
+            </span>
+          </div>
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 shadow-xs">
+            <span className="text-[11px] font-medium uppercase text-slate-400 block">
+              Items {compareMode} {Number(threshold || 0).toLocaleString()}
+            </span>
+            <span className="text-2xl font-bold text-emerald-600 dark:text-emerald-400 mt-1 block">
+              {sapExplorerStats.meetingCount.toLocaleString()}
+            </span>
+          </div>
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 shadow-xs">
+            <span className="text-[11px] font-medium uppercase text-slate-400 block">Filtered Total Qty</span>
+            <span className="text-2xl font-bold text-indigo-600 dark:text-indigo-400 mt-1 block">
+              {sapExplorerStats.totalFilteredQty.toLocaleString()}
+            </span>
+          </div>
+        </div>
       )}
 
-      {/* Preview Table of Filtered Threshold Items */}
+      {/* Preview Table */}
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-xs overflow-hidden">
-        <div className="px-5 py-3.5 bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+        <div className="px-5 py-3.5 bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between flex-wrap gap-2">
           <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
             <Sparkles className="w-4 h-4 text-emerald-600" />
-            Filtered Preview: MWH Stock {compareMode} {Number(threshold || 0).toLocaleString()} ({filteredRows.length} items)
+            {selectedBranch || "MWH"} Stock {compareMode} {Number(threshold || 0).toLocaleString()} (
+            {(isRequirementMode ? filteredRows.length : sapFilteredRows.length).toLocaleString()} items)
           </h3>
-          <span className="text-xs text-slate-400">Sorted by Qty at Warehouse (High → Low)</span>
+          <span className="text-xs text-slate-400">
+            {!isRequirementMode && sapFilteredRows.length > 500
+              ? `Showing top 500 of ${sapFilteredRows.length.toLocaleString()} • Export Excel for all`
+              : "Sorted by Qty (High → Low)"}
+          </span>
         </div>
 
-        {filteredRows.length === 0 ? (
+        {!sapItems ? (
           <div className="p-12 text-center text-slate-400 space-y-2">
             <Package className="w-10 h-10 mx-auto opacity-30" />
             <p className="text-xs">
-              {!sapStockMap || enrichedRows.length === 0
-                ? "Upload both Master SAP Stock File and Requirement File above to see the filtered preview."
-                : `No items found with MWH Stock ${compareMode} ${threshold}. Try lowering the threshold.`}
+              Upload Master SAP Stock File (File 1) above to explore branch-wise stock (Gujarat, MP, Stovekraft MWH) or match a Requirement File.
+            </p>
+          </div>
+        ) : isRequirementMode ? (
+          filteredRows.length === 0 ? (
+            <div className="p-12 text-center text-slate-400 space-y-2">
+              <Package className="w-10 h-10 mx-auto opacity-30" />
+              <p className="text-xs">
+                No requirement items found with {selectedBranch} Stock {compareMode} {threshold}. Try lowering the threshold.
+              </p>
+            </div>
+          ) : (
+            <div className="overflow-x-auto max-h-[520px]">
+              <table className="w-full text-xs text-left">
+                <thead className="bg-[#1F3864] text-white font-semibold sticky top-0 z-10">
+                  <tr>
+                    {reqHeaders.map((h) => (
+                      <th key={h} className="px-3.5 py-2.5 whitespace-nowrap">
+                        {h}
+                      </th>
+                    ))}
+                    <th className="px-3.5 py-2.5 text-right whitespace-nowrap">Qty ({selectedBranch})</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                  {filteredRows.map((row, idx) => (
+                    <tr key={`${row.__normCode}-${idx}`} className={idx % 2 === 1 ? "bg-[#F5F7FA] dark:bg-slate-800/30" : ""}>
+                      {reqHeaders.map((h) => (
+                        <td key={h} className="px-3.5 py-2 whitespace-nowrap text-slate-700 dark:text-slate-200">
+                          {row[h]}
+                        </td>
+                      ))}
+                      <td className="px-3.5 py-2 text-right font-mono font-bold text-[#276221] dark:text-emerald-400">
+                        {row.warehouseQty.toLocaleString()}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )
+        ) : sapFilteredRows.length === 0 ? (
+          <div className="p-12 text-center text-slate-400 space-y-2">
+            <Package className="w-10 h-10 mx-auto opacity-30" />
+            <p className="text-xs">
+              No SAP items found in {selectedBranch} with Stock {compareMode} {threshold}. Try lowering the threshold or changing filters.
             </p>
           </div>
         ) : (
-          <div className="overflow-x-auto max-h-[520px]">
+          <div className="overflow-x-auto max-h-[540px]">
             <table className="w-full text-xs text-left">
               <thead className="bg-[#1F3864] text-white font-semibold sticky top-0 z-10">
                 <tr>
-                  {reqHeaders.map((h) => (
-                    <th key={h} className="px-3.5 py-2.5 whitespace-nowrap">
-                      {h}
-                    </th>
-                  ))}
-                  <th className="px-3.5 py-2.5 text-right whitespace-nowrap">Qty at Warehouse</th>
+                  <th className="px-3.5 py-2.5 whitespace-nowrap">#</th>
+                  <th className="px-3.5 py-2.5 whitespace-nowrap">Item Code</th>
+                  <th className="px-3.5 py-2.5 whitespace-nowrap">Item Description</th>
+                  <th className="px-3.5 py-2.5 whitespace-nowrap">Product Head</th>
+                  <th className="px-3.5 py-2.5 whitespace-nowrap">Group Name</th>
+                  <th className="px-3.5 py-2.5 text-right whitespace-nowrap">MC Qty</th>
+                  <th className="px-3.5 py-2.5 text-right whitespace-nowrap">{selectedBranch} Qty</th>
+                  <th className="px-3.5 py-2.5 text-right whitespace-nowrap">Total Stock</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                {filteredRows.map((row, idx) => (
-                  <tr key={`${row.__normCode}-${idx}`} className={idx % 2 === 1 ? "bg-[#F5F7FA] dark:bg-slate-800/30" : ""}>
-                    {reqHeaders.map((h) => (
-                      <td key={h} className="px-3.5 py-2 whitespace-nowrap text-slate-700 dark:text-slate-200">
-                        {row[h]}
-                      </td>
-                    ))}
+                {sapFilteredRows.slice(0, 500).map((it, idx) => (
+                  <tr key={`${it.normCode}-${idx}`} className={idx % 2 === 1 ? "bg-[#F5F7FA] dark:bg-slate-800/30" : ""}>
+                    <td className="px-3.5 py-2 text-slate-400 font-mono">{idx + 1}</td>
+                    <td className="px-3.5 py-2 whitespace-nowrap font-mono font-semibold text-slate-800 dark:text-slate-200">
+                      {it.code}
+                    </td>
+                    <td className="px-3.5 py-2 min-w-[260px] text-slate-700 dark:text-slate-200">{it.item || "-"}</td>
+                    <td className="px-3.5 py-2 whitespace-nowrap text-slate-500 dark:text-slate-400">{it.productHead || "-"}</td>
+                    <td className="px-3.5 py-2 whitespace-nowrap text-slate-500 dark:text-slate-400">{it.groupName || "-"}</td>
+                    <td className="px-3.5 py-2 text-right font-mono text-slate-600 dark:text-slate-300">
+                      {it.masterCarton !== "" ? it.masterCarton : "-"}
+                    </td>
                     <td className="px-3.5 py-2 text-right font-mono font-bold text-[#276221] dark:text-emerald-400">
-                      {row.warehouseQty.toLocaleString()}
+                      {it.branchQty.toLocaleString()}
+                    </td>
+                    <td className="px-3.5 py-2 text-right font-mono text-slate-600 dark:text-slate-300">
+                      {it.totalQty.toLocaleString()}
                     </td>
                   </tr>
                 ))}
