@@ -17,7 +17,8 @@ import {
   ShieldAlert,
   BarChart3,
   Target,
-  Warehouse
+  Warehouse,
+  Gift
 } from 'lucide-react';
 
 const DOCK_ITEMS = [
@@ -25,6 +26,7 @@ const DOCK_ITEMS = [
   { id: 'validator', label: 'Daily Sales', icon: Calculator, color: 'text-sky-500' },
   { id: 'store-kpi', label: 'Store KPI Hub', icon: BarChart3, color: 'text-blue-600' },
   { id: 'target-tracker', label: 'Target Tracker', icon: Target, color: 'text-indigo-600' },
+  { id: 'combo-tracker-2027', label: '2027 Combo', icon: Gift, color: 'text-[#1F4E78]' },
   { id: 'loyalty-audit', label: 'Loyalty Audit', icon: ShieldAlert, color: 'text-pink-500' },
   { id: 'storage-manager', label: 'Cloud Storage', icon: Database, color: 'text-indigo-600' },
   { id: 'wooqer-reports', label: 'Wooqer Reports', icon: FileCheck, color: 'text-blue-600' },

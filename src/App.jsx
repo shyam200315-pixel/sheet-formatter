@@ -26,7 +26,7 @@ import {
 import TargetUpdateModal from "./components/TargetUpdateModal";
 import { getLocalStoreTargets, calculateGrandTotalTarget, saveLocalStoreTargets } from "./targetManager";
 import { loadTargetsFromCloud, subscribeToTargetUpdates } from "./firebaseConfig";
-import { Lock, Wallet, FileCheck, Sliders, BarChart3, Star, Target, Warehouse } from 'lucide-react';
+import { Lock, Wallet, FileCheck, Sliders, BarChart3, Star, Target, Warehouse, Gift } from 'lucide-react';
 
 const DashboardView = lazy(() => import("./components/DashboardView"));
 const OrderProcessing = lazy(() => import("./components/OrderProcessing"));
@@ -48,6 +48,7 @@ const LoyaltyAudit = lazy(() => import("./components/LoyaltyAudit"));
 const StoreKPIAnalytics = lazy(() => import("./components/StoreKPIAnalytics"));
 const TargetTracker = lazy(() => import("./components/TargetTracker"));
 const MwhStockLookup = lazy(() => import("./components/MwhStockLookup"));
+const ComboTracker2027 = lazy(() => import("./components/ComboTracker2027"));
 
 const TOOLS = [
   {
@@ -79,6 +80,16 @@ const TOOLS = [
     color: "bg-indigo-100",
     borderColor: "border-indigo-200",
     hoverBorder: "hover:border-indigo-400"
+  },
+  {
+    id: "combo-tracker-2027",
+    category: "Sales",
+    title: "2027 Combo Tracker",
+    description: "Track store-wise 2027 Offer Combo bills (₹2,027–₹11,995) from Daily Collection Report & export styled 2-sheet Excel.",
+    icon: <Gift className="w-8 h-8 text-[#1F4E78]" />,
+    color: "bg-sky-100",
+    borderColor: "border-sky-200",
+    hoverBorder: "hover:border-sky-400"
   },
   {
     id: "mwh-stock-lookup",
@@ -373,6 +384,7 @@ export default function App() {
       'home': 'Home Workspace',
       'store-kpi': 'Store KPI Hub',
       'target-tracker': 'Target vs Achievement',
+      'combo-tracker-2027': '2027 Combo Tracker',
       'store-cash': 'Store Cash Analyzer',
       'institutional': 'Institutional Checker',
       'validator': 'Daily Sales Report',
@@ -402,7 +414,7 @@ export default function App() {
         e.stopPropagation();
 
         const dockIds = [
-          'home', 'store-kpi', 'target-tracker', 'store-cash', 'institutional', 'validator', 
+          'home', 'store-kpi', 'target-tracker', 'combo-tracker-2027', 'store-cash', 'institutional', 'validator', 
           'dead-stock', 'storage-manager', 'best-sellers', 'orders', 'generator', 
           'stock', 'inward-tracker', 'mwh-stock-lookup', 'mrp', 'quotation', 'secret'
         ];
@@ -1207,6 +1219,13 @@ export default function App() {
           {visitedTabs.has("mwh-stock-lookup") && (
             <div className={activeTab === "mwh-stock-lookup" ? "w-full block" : "hidden"}>
               <MwhStockLookup onBack={() => setActiveTab("home")} />
+            </div>
+          )}
+
+          {/* 2027 Combo Tracker */}
+          {visitedTabs.has("combo-tracker-2027") && (
+            <div className={activeTab === "combo-tracker-2027" ? "w-full block" : "hidden"}>
+              <ComboTracker2027 onBack={() => setActiveTab("home")} />
             </div>
           )}
           </Suspense>
