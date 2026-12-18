@@ -63,6 +63,16 @@ export default function InstitutionalChecker({ onBack }) {
   const [inputText, setInputText] = useState("");
   const [customFileName, setCustomFileName] = useState("");
 
+  // Price Range Suggester Modal State
+  const [showRangeModal, setShowRangeModal] = useState(false);
+  const [rangeMin, setRangeMin] = useState(0);
+  const [rangeMax, setRangeMax] = useState(500);
+  const [rangeQty, setRangeQty] = useState(100);
+  const [rangeCategory, setRangeCategory] = useState("ALL");
+  const [rangeSort, setRangeSort] = useState("price_asc");
+  const [rangeSearch, setRangeSearch] = useState("");
+  const [rangeSelectedCodes, setRangeSelectedCodes] = useState([]);
+
   // Default Password (stored in localStorage or fallback 'bulk')
   const masterPassword = localStorage.getItem("institutional_password") || "bulk";
 
@@ -506,6 +516,92 @@ export default function InstitutionalChecker({ onBack }) {
 
   const activeSlabInfo = selectedItem ? getActiveSlabInfo(selectedItem, quantity) : null;
 
+  // Categories & Filtered Items for Price Range Suggester
+  const rangeCategories = useMemo(() => {
+    const set = new Set();
+    (offersData || []).forEach((item) => {
+      if (item.category) set.add(String(item.category).trim());
+    });
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [offersData]);
+
+  const rangeMatchedItems = useMemo(() => {
+    const minP = Number(rangeMin) || 0;
+    const maxP = rangeMax === "" || rangeMax === null ? Infinity : Number(rangeMax);
+    const q = Math.max(1, parseInt(rangeQty, 10) || 1);
+    const term = rangeSearch.trim().toLowerCase();
+
+    const list = [];
+    for (const item of offersData || []) {
+      if (rangeCategory !== "ALL" && String(item.category || "").trim() !== rangeCategory) continue;
+      if (
+        term &&
+        !item.code.toLowerCase().includes(term) &&
+        !String(item.description || "").toLowerCase().includes(term)
+      ) {
+        continue;
+      }
+      const info = getActiveSlabInfo(item, q);
+      if (!info || info.landingPrice <= 0) continue;
+      if (info.landingPrice < minP || info.landingPrice > maxP) continue;
+
+      list.push({
+        ...item,
+        calcRate: info.landingPrice,
+        calcDiscPct: parseFloat(info.discountPct) || 0,
+        calcSlabLabel: info.label,
+      });
+    }
+
+    list.sort((a, b) => {
+      if (rangeSort === "price_desc") return b.calcRate - a.calcRate;
+      if (rangeSort === "disc_desc") return b.calcDiscPct - a.calcDiscPct;
+      return a.calcRate - b.calcRate;
+    });
+
+    return list;
+  }, [offersData, rangeMin, rangeMax, rangeQty, rangeCategory, rangeSort, rangeSearch, priceFileMode, marginPct]);
+
+  const toggleRangeSelectCode = (code) => {
+    setRangeSelectedCodes((prev) =>
+      prev.includes(code) ? prev.filter((c) => c !== code) : [...prev, code]
+    );
+  };
+
+  const handleSendRangeToBulk = () => {
+    const chosen = rangeMatchedItems.filter((i) => rangeSelectedCodes.includes(i.code));
+    const targetList = chosen.length > 0 ? chosen : rangeMatchedItems.slice(0, 50);
+    if (targetList.length === 0) {
+      toast.error("No items in this price range.");
+      return;
+    }
+    const q = Math.max(1, parseInt(rangeQty, 10) || 1);
+    const lines = targetList.map((i) => `${i.code} ${q}`).join("\n");
+    setInputText((prev) => (prev.trim() ? `${prev.trim()}\n${lines}` : lines));
+    setShowRangeModal(false);
+    setShowBulkModal(true);
+    toast.success(`Added ${targetList.length} item(s) to Bulk Excel Generator!`);
+  };
+
+  const handleCopyRangeQuote = () => {
+    const chosen = rangeMatchedItems.filter((i) => rangeSelectedCodes.includes(i.code));
+    const targetList = chosen.length > 0 ? chosen : rangeMatchedItems.slice(0, 30);
+    if (targetList.length === 0) {
+      toast.error("No items to copy.");
+      return;
+    }
+    const q = Math.max(1, parseInt(rangeQty, 10) || 1);
+    const header = `*Suggested Options (${rangeMin > 0 ? `₹${rangeMin} - ` : "Under "}₹${rangeMax || "Any"} | Qty: ${q})*\n\n`;
+    const body = targetList
+      .map(
+        (i, idx) =>
+          `${idx + 1}. *${i.description}* (${i.code})\n   MRP: ₹${Math.ceil(i.mrp || 0).toLocaleString("en-IN")} | *Offer Rate: ₹${i.calcRate.toLocaleString("en-IN")}* (${i.calcDiscPct}% Off)`
+      )
+      .join("\n");
+    navigator.clipboard.writeText(header + body);
+    toast.success(`Copied ${targetList.length} suggested item(s)!`);
+  };
+
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-800 dark:text-slate-100 p-4 md:p-6 space-y-6">
       {/* Top Header */}
@@ -538,6 +634,14 @@ export default function InstitutionalChecker({ onBack }) {
           >
             <RefreshCw className="w-3.5 h-3.5" />
             {priceFileMode === "old" ? "Old File (820)" : "New File (772)"}
+          </button>
+
+          {/* Price Range Suggester Button */}
+          <button
+            onClick={() => setShowRangeModal(true)}
+            className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-medium text-xs rounded-xl shadow-sm transition-all flex items-center gap-2 cursor-pointer"
+          >
+            <Sparkles className="w-4 h-4" /> Price Range Suggester
           </button>
 
           {/* Bulk Excel Order Sheet Option Button */}
@@ -1177,6 +1281,273 @@ export default function InstitutionalChecker({ onBack }) {
                 >
                   <Download className="w-4 h-4" /> Download Excel File (.xlsx)
                 </button>
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+
+      {/* PRICE RANGE / BUDGET SUGGESTER MODAL */}
+      <AnimatePresence>
+        {showRangeModal && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs overflow-y-auto">
+            <motion.div
+              initial={{ opacity: 0, scale: 0.96, y: 12 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.96, y: 12 }}
+              className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl w-full max-w-4xl max-h-[90vh] flex flex-col shadow-2xl overflow-hidden"
+            >
+              {/* Header */}
+              <div className="px-6 py-4 bg-slate-50 dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between shrink-0">
+                <div className="flex items-center gap-3">
+                  <div className="p-2 bg-indigo-50 text-indigo-600 dark:bg-indigo-950/60 dark:text-indigo-400 rounded-xl border border-indigo-100 dark:border-indigo-900/40">
+                    <Sparkles className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h2 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                      Price Range Article Suggester
+                      <span className="text-[11px] font-mono px-2 py-0.5 rounded-md bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800">
+                        {priceFileMode === "old" ? "Old File" : `New File @${marginPct === "" ? 30 : marginPct}%`}
+                      </span>
+                    </h2>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                      Find &amp; suggest articles by client budget (e.g. Under ₹500, Under ₹600, ₹500–₹1,000).
+                    </p>
+                  </div>
+                </div>
+                <button
+                  onClick={() => setShowRangeModal(false)}
+                  className="p-1.5 text-slate-400 hover:text-slate-600 dark:hover:text-white hover:bg-slate-200/60 dark:hover:bg-slate-800 rounded-full transition-all cursor-pointer"
+                >
+                  <X className="w-4.5 h-4.5" />
+                </button>
+              </div>
+
+              {/* Controls */}
+              <div className="p-4 sm:p-5 border-b border-slate-200 dark:border-slate-800 space-y-3 bg-slate-50/50 dark:bg-slate-900/60 shrink-0">
+                {/* Quick Presets */}
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 mr-1">Quick Budget:</span>
+                  {[
+                    { label: "Under ₹300", min: 0, max: 300 },
+                    { label: "Under ₹500", min: 0, max: 500 },
+                    { label: "Under ₹600", min: 0, max: 600 },
+                    { label: "Under ₹700", min: 0, max: 700 },
+                    { label: "Under ₹1,000", min: 0, max: 1000 },
+                    { label: "Under ₹1,500", min: 0, max: 1500 },
+                    { label: "₹500 - ₹1,000", min: 500, max: 1000 },
+                    { label: "₹1,000 - ₹2,500", min: 1000, max: 2500 },
+                  ].map((p) => {
+                    const isActive = Number(rangeMin) === p.min && Number(rangeMax) === p.max;
+                    return (
+                      <button
+                        key={p.label}
+                        type="button"
+                        onClick={() => {
+                          setRangeMin(p.min);
+                          setRangeMax(p.max);
+                        }}
+                        className={`px-2.5 py-1 text-xs font-semibold rounded-lg border transition-all cursor-pointer ${
+                          isActive
+                            ? "bg-indigo-600 text-white border-indigo-600 shadow-xs"
+                            : "bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:border-indigo-400"
+                        }`}
+                      >
+                        {p.label}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Custom Min / Max / Qty / Category / Sort */}
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+                  <div>
+                    <label className="text-[11px] font-medium text-slate-500 block mb-1">Min ₹</label>
+                    <input
+                      type="number"
+                      min="0"
+                      value={rangeMin}
+                      onChange={(e) => setRangeMin(e.target.value)}
+                      className="w-full px-2.5 py-1.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-mono outline-none focus:border-indigo-500"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[11px] font-medium text-slate-500 block mb-1">Max ₹</label>
+                    <input
+                      type="number"
+                      min="0"
+                      value={rangeMax}
+                      onChange={(e) => setRangeMax(e.target.value)}
+                      placeholder="Any"
+                      className="w-full px-2.5 py-1.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-mono outline-none focus:border-indigo-500"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[11px] font-medium text-slate-500 block mb-1">Order Qty (Slab)</label>
+                    <input
+                      type="number"
+                      min="1"
+                      value={rangeQty}
+                      onChange={(e) => setRangeQty(e.target.value)}
+                      className="w-full px-2.5 py-1.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-mono outline-none focus:border-indigo-500"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[11px] font-medium text-slate-500 block mb-1">Category</label>
+                    <select
+                      value={rangeCategory}
+                      onChange={(e) => setRangeCategory(e.target.value)}
+                      className="w-full px-2 py-1.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-xs outline-none"
+                    >
+                      <option value="ALL">All ({rangeCategories.length})</option>
+                      {rangeCategories.map((c) => (
+                        <option key={c} value={c}>{c}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="text-[11px] font-medium text-slate-500 block mb-1">Sort By</label>
+                    <select
+                      value={rangeSort}
+                      onChange={(e) => setRangeSort(e.target.value)}
+                      className="w-full px-2 py-1.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-xs outline-none"
+                    >
+                      <option value="price_asc">Rate: Low → High</option>
+                      <option value="price_desc">Rate: High → Low</option>
+                      <option value="disc_desc">Discount %: High → Low</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="text-[11px] font-medium text-slate-500 block mb-1">Filter Text</label>
+                    <input
+                      type="text"
+                      value={rangeSearch}
+                      onChange={(e) => setRangeSearch(e.target.value)}
+                      placeholder="Name / Code..."
+                      className="w-full px-2.5 py-1.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-xs outline-none focus:border-indigo-500"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Results Table */}
+              <div className="flex-1 overflow-y-auto p-4">
+                <div className="flex items-center justify-between mb-2 text-xs text-slate-500">
+                  <span>
+                    Found <strong className="text-slate-900 dark:text-white">{rangeMatchedItems.length}</strong> articles
+                    {rangeSelectedCodes.length > 0 && ` • ${rangeSelectedCodes.length} selected`}
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setRangeSelectedCodes(rangeMatchedItems.map((i) => i.code))}
+                      className="text-indigo-600 hover:underline font-medium cursor-pointer"
+                    >
+                      Select All
+                    </button>
+                    {rangeSelectedCodes.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setRangeSelectedCodes([])}
+                        className="text-rose-500 hover:underline font-medium cursor-pointer"
+                      >
+                        Clear
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {rangeMatchedItems.length === 0 ? (
+                  <div className="py-12 text-center text-slate-400 text-xs">
+                    No articles found in ₹{rangeMin || 0} – ₹{rangeMax || "Any"} range. Try increasing Max ₹.
+                  </div>
+                ) : (
+                  <div className="border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+                    <table className="w-full text-xs text-left">
+                      <thead className="bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 font-semibold">
+                        <tr>
+                          <th className="px-3 py-2 w-8"></th>
+                          <th className="px-3 py-2">HANA Code</th>
+                          <th className="px-3 py-2">Article Description</th>
+                          <th className="px-3 py-2">Category</th>
+                          <th className="px-3 py-2 text-right">MRP</th>
+                          <th className="px-3 py-2 text-right">Offer Rate</th>
+                          <th className="px-3 py-2 text-center">Disc %</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                        {rangeMatchedItems.map((item) => {
+                          const checked = rangeSelectedCodes.includes(item.code);
+                          return (
+                            <tr
+                              key={item.code}
+                              onClick={() => toggleRangeSelectCode(item.code)}
+                              className={`cursor-pointer transition-colors ${
+                                checked
+                                  ? "bg-indigo-50/70 dark:bg-indigo-950/30"
+                                  : "hover:bg-slate-50 dark:hover:bg-slate-800/40"
+                              }`}
+                            >
+                              <td className="px-3 py-2">
+                                <input
+                                  type="checkbox"
+                                  checked={checked}
+                                  readOnly
+                                  className="pointer-events-none rounded border-slate-300 text-indigo-600"
+                                />
+                              </td>
+                              <td className="px-3 py-2 font-mono text-blue-600 dark:text-blue-400 font-medium">
+                                {item.code}
+                              </td>
+                              <td className="px-3 py-2 font-medium text-slate-800 dark:text-slate-200">
+                                {item.description}
+                              </td>
+                              <td className="px-3 py-2 text-slate-500">{item.category}</td>
+                              <td className="px-3 py-2 text-right font-mono text-slate-500">
+                                ₹{Math.ceil(item.mrp || 0).toLocaleString("en-IN")}
+                              </td>
+                              <td className="px-3 py-2 text-right font-mono font-bold text-emerald-600 dark:text-emerald-400">
+                                ₹{item.calcRate.toLocaleString("en-IN")}
+                              </td>
+                              <td className="px-3 py-2 text-center font-mono font-semibold text-indigo-600 dark:text-indigo-400">
+                                {item.calcDiscPct}%
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+
+              {/* Footer */}
+              <div className="px-6 py-3.5 bg-slate-50 dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setShowRangeModal(false)}
+                  className="px-4 py-2 bg-white dark:bg-slate-800 hover:bg-slate-100 text-slate-600 dark:text-slate-300 font-medium text-xs rounded-xl border border-slate-200 dark:border-slate-700 cursor-pointer"
+                >
+                  Close
+                </button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handleCopyRangeQuote}
+                    className="px-4 py-2 bg-white dark:bg-slate-800 hover:bg-slate-100 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200 font-semibold text-xs rounded-xl flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Copy className="w-3.5 h-3.5 text-indigo-500" />
+                    {rangeSelectedCodes.length > 0 ? `Copy Selected (${rangeSelectedCodes.length})` : "Copy Top 30 Quote"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleSendRangeToBulk}
+                    className="px-5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-xs rounded-xl shadow-xs flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <FileSpreadsheet className="w-4 h-4" />
+                    {rangeSelectedCodes.length > 0 ? `Send Selected (${rangeSelectedCodes.length}) to Bulk Excel` : "Send Top 50 to Bulk Excel"}
+                  </button>
+                </div>
               </div>
             </motion.div>
           </div>
