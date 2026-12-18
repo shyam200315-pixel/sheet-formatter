@@ -13,13 +13,17 @@ import {
   Sparkles,
   Search,
   X,
-  Building2
+  Building2,
+  MapPin,
+  ChevronDown,
+  ChevronRight
 } from "lucide-react";
 import toast from "react-hot-toast";
 import { saveAs } from "file-saver";
 import * as XLSX from "xlsx";
 
-const SAP_CACHE_KEY = "mwh_sap_stock_lookup_v2";
+const SAP_CACHE_KEY = "mwh_sap_stock_lookup_v3";
+const SAP_CACHE_KEY_V2 = "mwh_sap_stock_lookup_v2";
 const SAP_CACHE_KEY_V1 = "mwh_sap_stock_lookup_v1";
 
 function openDashboardDB() {
@@ -61,22 +65,20 @@ async function saveSapCache(payload) {
 async function loadSapCache() {
   try {
     const db = await openDashboardDB();
-    const v2 = await new Promise((resolve, reject) => {
-      const tx = db.transaction("deadStockSalesData", "readonly");
-      const store = tx.objectStore("deadStockSalesData");
-      const req = store.get(SAP_CACHE_KEY);
-      req.onsuccess = () => resolve(req.result || null);
-      req.onerror = () => reject(req.error);
-    });
-    if (v2) return { version: 2, data: v2 };
+    const getByKey = (key) =>
+      new Promise((resolve, reject) => {
+        const tx = db.transaction("deadStockSalesData", "readonly");
+        const store = tx.objectStore("deadStockSalesData");
+        const req = store.get(key);
+        req.onsuccess = () => resolve(req.result || null);
+        req.onerror = () => reject(req.error);
+      });
 
-    const v1 = await new Promise((resolve, reject) => {
-      const tx = db.transaction("deadStockSalesData", "readonly");
-      const store = tx.objectStore("deadStockSalesData");
-      const req = store.get(SAP_CACHE_KEY_V1);
-      req.onsuccess = () => resolve(req.result || null);
-      req.onerror = () => reject(req.error);
-    });
+    const v3 = await getByKey(SAP_CACHE_KEY);
+    if (v3) return { version: 3, data: v3 };
+    const v2 = await getByKey(SAP_CACHE_KEY_V2);
+    if (v2) return { version: 2, data: v2 };
+    const v1 = await getByKey(SAP_CACHE_KEY_V1);
     if (v1) return { version: 1, data: v1 };
     return null;
   } catch (e) {
@@ -91,6 +93,7 @@ async function clearSapCache() {
       const tx = db.transaction("deadStockSalesData", "readwrite");
       const store = tx.objectStore("deadStockSalesData");
       store.delete(SAP_CACHE_KEY);
+      store.delete(SAP_CACHE_KEY_V2);
       store.delete(SAP_CACHE_KEY_V1);
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error);
@@ -135,24 +138,26 @@ export default function MwhStockLookup({ onBack }) {
   const [selectedProductHead, setSelectedProductHead] = useState("ALL");
   const [reqViewFilter, setReqViewFilter] = useState("all"); // 'all' | 'available' | 'shortage' | 'zero' | 'threshold'
   const [sapPage, setSapPage] = useState(1);
+  const [expandedCode, setExpandedCode] = useState(null);
   const PAGE_SIZE = 100;
   const [isExporting, setIsExporting] = useState(false);
 
   // Reset pagination when filters change
   useEffect(() => {
     setSapPage(1);
+    setExpandedCode(null);
   }, [selectedBranch, threshold, compareMode, searchQuery, selectedProductHead]);
 
   // Load cached SAP lookup on mount
   useEffect(() => {
     loadSapCache().then((res) => {
       if (!res || !res.data) return;
-      if (res.version === 2 && res.data.items) {
+      if ((res.version === 3 || res.version === 2) && res.data.items) {
         const branches = res.data.branches || ["Stovekraft MWH"];
         setSapItems(res.data.items);
         setSapBranches(branches);
         setSelectedBranch(branches.includes("Stovekraft MWH") ? "Stovekraft MWH" : branches[0] || "");
-        setSapMeta(res.data.meta || null);
+        setSapMeta({ ...(res.data.meta || {}), hasLocations: res.version === 3 });
       } else if (res.version === 1 && res.data.map) {
         // Hydrate legacy v1 cache cleanly
         const items = {};
@@ -298,7 +303,8 @@ export default function MwhStockLookup({ onBack }) {
               groupName: groupNameCol !== -1 ? String(r[groupNameCol] || "").trim() : "",
               masterCarton: masterCartonCol !== -1 ? r[masterCartonCol] : "",
               item: itemDescCol !== -1 ? String(r[itemDescCol] || "").trim() : "",
-              qtys
+              qtys,
+              locations: {}
             };
           } else {
             // Fill metadata if initial row was blank
@@ -310,8 +316,26 @@ export default function MwhStockLookup({ onBack }) {
           }
 
           const targetQtys = itemsMap[normCode].qtys;
+          const locName = storageLocCol !== -1 ? String(r[storageLocCol] || "").trim() : "";
+          let rowHasNonZero = false;
+          const rowBranchQtys = {};
+
           for (const b of branchCols) {
-            targetQtys[b.name] += parseNumber(r[b.col]);
+            const qVal = parseNumber(r[b.col]);
+            targetQtys[b.name] += qVal;
+            rowBranchQtys[b.name] = qVal;
+            if (qVal !== 0) rowHasNonZero = true;
+          }
+
+          if (locName && rowHasNonZero) {
+            const locs = itemsMap[normCode].locations;
+            if (!locs[locName]) {
+              locs[locName] = {};
+              branchCols.forEach((b) => { locs[locName][b.name] = 0; });
+            }
+            for (const b of branchCols) {
+              locs[locName][b.name] += rowBranchQtys[b.name];
+            }
           }
           processedRows++;
         }
@@ -323,7 +347,8 @@ export default function MwhStockLookup({ onBack }) {
           totalRows: processedRows,
           branches: branchNames,
           savedAt: new Date().toLocaleString("en-IN"),
-          isLegacyV1: false
+          isLegacyV1: false,
+          hasLocations: true
         };
 
         setSapItems(itemsMap);
@@ -1434,26 +1459,124 @@ export default function MwhStockLookup({ onBack }) {
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                   {sapFilteredRows
                     .slice((sapPage - 1) * PAGE_SIZE, sapPage * PAGE_SIZE)
-                    .map((it, idx) => (
-                    <tr key={`${it.normCode}-${idx}`} className={idx % 2 === 1 ? "bg-[#F5F7FA] dark:bg-slate-800/30" : ""}>
-                      <td className="px-3.5 py-2 text-slate-400 font-mono">{(sapPage - 1) * PAGE_SIZE + idx + 1}</td>
-                      <td className="px-3.5 py-2 whitespace-nowrap font-mono font-semibold text-slate-800 dark:text-slate-200">
-                        {it.code}
-                      </td>
-                      <td className="px-3.5 py-2 min-w-[260px] text-slate-700 dark:text-slate-200">{it.item || "-"}</td>
-                      <td className="px-3.5 py-2 whitespace-nowrap text-slate-500 dark:text-slate-400">{it.productHead || "-"}</td>
-                      <td className="px-3.5 py-2 whitespace-nowrap text-slate-500 dark:text-slate-400">{it.groupName || "-"}</td>
-                      <td className="px-3.5 py-2 text-right font-mono text-slate-600 dark:text-slate-300">
-                        {it.masterCarton !== "" ? it.masterCarton : "-"}
-                      </td>
-                      <td className="px-3.5 py-2 text-right font-mono font-bold text-[#276221] dark:text-emerald-400">
-                        {it.branchQty.toLocaleString()}
-                      </td>
-                      <td className="px-3.5 py-2 text-right font-mono text-slate-600 dark:text-slate-300">
-                        {it.totalQty.toLocaleString()}
-                      </td>
-                    </tr>
-                  ))}
+                    .map((it, idx) => {
+                      const isExpanded = expandedCode === it.normCode;
+                      const locEntries = it.locations ? Object.entries(it.locations) : [];
+
+                      return (
+                        <React.Fragment key={`${it.normCode}-${idx}`}>
+                          <tr
+                            onClick={() => setExpandedCode(isExpanded ? null : it.normCode)}
+                            title="Click to view Storage Location breakdown"
+                            className={`cursor-pointer transition-colors hover:bg-blue-50/70 dark:hover:bg-blue-950/30 ${
+                              isExpanded
+                                ? "bg-blue-50/80 dark:bg-blue-950/40"
+                                : idx % 2 === 1
+                                ? "bg-[#F5F7FA] dark:bg-slate-800/30"
+                                : ""
+                            }`}
+                          >
+                            <td className="px-3.5 py-2 text-slate-400 font-mono">
+                              <span className="inline-flex items-center gap-1">
+                                {isExpanded ? (
+                                  <ChevronDown className="w-3.5 h-3.5 text-blue-600" />
+                                ) : (
+                                  <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
+                                )}
+                                {(sapPage - 1) * PAGE_SIZE + idx + 1}
+                              </span>
+                            </td>
+                            <td className="px-3.5 py-2 whitespace-nowrap font-mono font-semibold text-slate-800 dark:text-slate-200">
+                              {it.code}
+                            </td>
+                            <td className="px-3.5 py-2 min-w-[260px] text-slate-700 dark:text-slate-200">{it.item || "-"}</td>
+                            <td className="px-3.5 py-2 whitespace-nowrap text-slate-500 dark:text-slate-400">{it.productHead || "-"}</td>
+                            <td className="px-3.5 py-2 whitespace-nowrap text-slate-500 dark:text-slate-400">{it.groupName || "-"}</td>
+                            <td className="px-3.5 py-2 text-right font-mono text-slate-600 dark:text-slate-300">
+                              {it.masterCarton !== "" ? it.masterCarton : "-"}
+                            </td>
+                            <td className="px-3.5 py-2 text-right font-mono font-bold text-[#276221] dark:text-emerald-400">
+                              {it.branchQty.toLocaleString()}
+                            </td>
+                            <td className="px-3.5 py-2 text-right font-mono text-slate-600 dark:text-slate-300">
+                              {it.totalQty.toLocaleString()}
+                            </td>
+                          </tr>
+
+                          {isExpanded && (
+                            <tr className="bg-slate-50/90 dark:bg-slate-900/90">
+                              <td colSpan={8} className="px-6 py-3 border-y border-blue-200/70 dark:border-blue-900/50">
+                                <div className="flex items-center justify-between mb-2">
+                                  <span className="text-[11px] font-bold text-[#1F3864] dark:text-blue-300 flex items-center gap-1.5">
+                                    <MapPin className="w-3.5 h-3.5 text-blue-600" />
+                                    Storage Location Breakdown — {it.code} ({it.item})
+                                  </span>
+                                  {!sapMeta?.hasLocations && (
+                                    <span className="text-[11px] text-amber-600 dark:text-amber-400 font-medium">
+                                      Re-upload Master SAP file once to load Storage Location breakdown.
+                                    </span>
+                                  )}
+                                </div>
+
+                                {locEntries.length === 0 ? (
+                                  <p className="text-[11px] text-slate-400 italic py-1">
+                                    {sapMeta?.hasLocations
+                                      ? "No non-zero Storage_Location_Code breakdown rows found for this item."
+                                      : "Location details will appear after re-uploading the SAP Excel file."}
+                                  </p>
+                                ) : (
+                                  <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950">
+                                    <table className="w-full text-[11px] text-left">
+                                      <thead className="bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 font-semibold">
+                                        <tr>
+                                          <th className="px-3 py-1.5">Storage Location Code</th>
+                                          {sapBranches.map((b) => (
+                                            <th
+                                              key={b}
+                                              className={`px-3 py-1.5 text-right ${
+                                                b === selectedBranch ? "text-[#1F3864] dark:text-blue-300 font-bold" : ""
+                                              }`}
+                                            >
+                                              {b}
+                                            </th>
+                                          ))}
+                                        </tr>
+                                      </thead>
+                                      <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                                        {locEntries.map(([locName, locQtys]) => (
+                                          <tr key={locName} className="hover:bg-slate-50 dark:hover:bg-slate-900/50">
+                                            <td className="px-3 py-1.5 font-mono font-semibold text-slate-700 dark:text-slate-200">
+                                              {locName}
+                                            </td>
+                                            {sapBranches.map((b) => {
+                                              const q = Math.round(locQtys[b] || 0);
+                                              return (
+                                                <td
+                                                  key={b}
+                                                  className={`px-3 py-1.5 text-right font-mono ${
+                                                    b === selectedBranch && q > 0
+                                                      ? "font-bold text-[#276221] dark:text-emerald-400"
+                                                      : q > 0
+                                                      ? "text-slate-700 dark:text-slate-200"
+                                                      : "text-slate-300 dark:text-slate-600"
+                                                  }`}
+                                                >
+                                                  {q.toLocaleString()}
+                                                </td>
+                                              );
+                                            })}
+                                          </tr>
+                                        ))}
+                                      </tbody>
+                                    </table>
+                                  </div>
+                                )}
+                              </td>
+                            </tr>
+                          )}
+                        </React.Fragment>
+                      );
+                    })}
                 </tbody>
               </table>
             </div>
