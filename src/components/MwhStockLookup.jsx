@@ -458,6 +458,10 @@ export default function MwhStockLookup({ onBack }) {
   }, [sapItems, selectedBranch, threshold, compareMode, searchQuery, selectedProductHead]);
 
   const isRequirementMode = reqRows.length > 0;
+  const isStoreWiseReq = useMemo(
+    () => reqHeaders.some((h) => h.toUpperCase().includes("STORE CODE") || h.toUpperCase().includes("STORE NAME")),
+    [reqHeaders]
+  );
 
   // Enrich Requirement rows with selected branch stock & evaluate Req Qty + threshold
   const { enrichedRows, filteredRows, displayReqRows, stats } = useMemo(() => {
@@ -684,8 +688,10 @@ export default function MwhStockLookup({ onBack }) {
       const getColWidth = (h) => {
         const u = h.toUpperCase();
         if (u.includes("DESCRIPTION")) return 44;
+        if (u.includes("STORE NAME")) return 22;
         if (u.includes("CATEGORY")) return 24;
-        if (u.includes("CODE")) return 14;
+        if (u === "STATE") return 10;
+        if (u.includes("CODE")) return 15;
         if (u.includes("DATE")) return 14;
         if (u.includes("QTY")) return 12;
         if (u === "MRP" || u === "LANDING") return 11;
@@ -795,12 +801,14 @@ export default function MwhStockLookup({ onBack }) {
       });
 
       const lastDataRow1 = enrichedRows.length + 1;
-      const itemCodeColLetter1 = ws1.getColumn(
-        Math.max(1, reqHeaders.findIndex((h) => h.toUpperCase().includes("CODE")) + 1)
-      ).letter;
+      const itemCodeColIdx1 = Math.max(
+        0,
+        reqHeaders.findIndex((h) => ["ITEM CODE", "HANA CODE", "ITEM_CODE"].includes(h.toUpperCase()))
+      );
+      const itemCodeColLetter1 = ws1.getColumn(itemCodeColIdx1 + 1).letter;
       const totalVals1 = s1Headers.map((_, idx) => {
         if (idx === 0) return "TOTAL";
-        if (idx === 1) return { formula: `COUNTA(${itemCodeColLetter1}2:${itemCodeColLetter1}${lastDataRow1})` };
+        if (idx === itemCodeColIdx1) return { formula: `COUNTA(${itemCodeColLetter1}2:${itemCodeColLetter1}${lastDataRow1})` };
         if (idx === reqQtyColIdx) {
           const l = ws1.getColumn(idx + 1).letter;
           return { formula: `SUM(${l}2:${l}${lastDataRow1})` };
@@ -911,7 +919,7 @@ export default function MwhStockLookup({ onBack }) {
       const lastDataRow2 = Math.max(2, filteredRows.length + 1);
       const totalVals2 = s2Headers.map((_, idx) => {
         if (idx === 0) return "TOTAL";
-        if (idx === 1 && filteredRows.length > 0) {
+        if (idx === itemCodeColIdx1 && filteredRows.length > 0) {
           return { formula: `COUNTA(${itemCodeColLetter1}2:${itemCodeColLetter1}${lastDataRow2})` };
         }
         if (idx === reqQtyColIdx && filteredRows.length > 0) {
@@ -1118,7 +1126,11 @@ export default function MwhStockLookup({ onBack }) {
               <Filter className="w-3 h-3" /> BRANCH &amp; STOCK FILTER
             </span>
             <span className="text-[11px] font-medium text-slate-400">
-              {isRequirementMode ? "Mode: Requirement File Match" : "Mode: Direct SAP Branch Explorer"}
+              {isRequirementMode
+                ? isStoreWiseReq
+                  ? "Mode: Store-wise Order (Auto-Detected)"
+                  : "Mode: Bulk Rate Sheet (Auto-Detected)"
+                : "Mode: Direct SAP Branch Explorer"}
             </span>
           </div>
 
