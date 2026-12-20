@@ -702,7 +702,9 @@ export default function DashboardView({
     if (mpScrapValue !== null) {
       output += `• *Scrap Items:* ${fmt(mpScrapValue)}\n`;
     }
-    output += `• *Number of Combos Billed:* ${fmt(mpMetrics.todayCombosBilled)} _(MTD: ${fmt(mpMetrics.mtdCombosBilled)})_\n`;
+    if (mpMetrics.todayCombosBilled > 0) {
+      output += `• *Number of Combos Billed:* ${fmt(mpMetrics.todayCombosBilled)} _(MTD: ${fmt(mpMetrics.mtdCombosBilled)})_\n`;
+    }
 
     output += `\n*STORES BELOW 5K*\n`;
     if (below5kNonZero.length === 0) {
