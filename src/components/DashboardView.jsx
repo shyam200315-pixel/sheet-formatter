@@ -381,6 +381,7 @@ export default function DashboardView({
     let mtdRowFallbackBills = 0;
     let mtdQty = 0;
     let mtdCombosBilled = 0;
+    let todayCombosBilled = 0;
     const comboOfferPrices = new Set([2027, 2599, 2699, 6999, 10995, 11995]);
 
     let todaySales = 0;
@@ -424,6 +425,9 @@ export default function DashboardView({
 
           if (row["BILL DATE"] === todayStr) {
             todaySales += saleAmount;
+            if (comboOfferPrices.has(roundedSale)) {
+              todayCombosBilled += 1;
+            }
             if (hasBillCountCol) {
               todayBillCountSum += billCountVal;
             } else if (voucherNo) {
@@ -491,6 +495,7 @@ export default function DashboardView({
       below5k,
       mpCommitment,
       mtdCombosBilled,
+      todayCombosBilled,
     };
   }, [jsonData, allStores, today, todayStr, totalDays, computedMetrics.storeSalesToday, parseBillDate, storeTargetsMap]);
 
@@ -697,7 +702,7 @@ export default function DashboardView({
     if (mpScrapValue !== null) {
       output += `• *Scrap Items:* ${fmt(mpScrapValue)}\n`;
     }
-    output += `• *Number of Combos Billed:* ${fmt(mpMetrics.mtdCombosBilled)}\n`;
+    output += `• *Number of Combos Billed:* ${fmt(mpMetrics.todayCombosBilled)} _(MTD: ${fmt(mpMetrics.mtdCombosBilled)})_\n`;
 
     output += `\n*STORES BELOW 5K*\n`;
     if (below5kNonZero.length === 0) {
