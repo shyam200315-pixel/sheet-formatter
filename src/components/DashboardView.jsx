@@ -670,23 +670,23 @@ export default function DashboardView({
     output += `━━━━━━━━━━━━━━━━━━━━\n\n`;
 
     output += `*TARGET & SALES*\n`;
-    output += `• *Month Target:* ₹${fmt(mpMetrics.mpCommitment)}\n`;
-    output += `• *Month Comm:* ₹${fmt(mpMetrics.mpCommitment)}\n`;
-    output += `• *MTD Target:* ₹${fmt(mtdTargetVal)}\n`;
-    output += `• *MTD Sales:* ₹${fmt(mpMetrics.mtdSales)}\n`;
-    output += `• *Today Sales:* ₹${fmt(mpMetrics.todaySales)}\n\n`;
+    output += `• *Month Target:* ${fmt(mpMetrics.mpCommitment)}\n`;
+    output += `• *Month Comm:* ${fmt(mpMetrics.mpCommitment)}\n`;
+    output += `• *MTD Target:* ${fmt(mtdTargetVal)}\n`;
+    output += `• *MTD Sales:* ${fmt(mpMetrics.mtdSales)}\n`;
+    output += `• *Today Sales:* ${fmt(mpMetrics.todaySales)}\n\n`;
 
     output += `*RUN RATE & AVERAGES*\n`;
-    output += `• *Current DRR:* ₹${fmt(mpMetrics.currentDRR)}\n`;
-    output += `• *Required DRR:* ₹${fmt(mpMetrics.requiredDRR)}\n`;
-    output += `• *Avg/Store (Today):* ₹${fmt(mpMetrics.avgPerStoreToday)}\n`;
-    output += `• *Avg/Store (MTD):* ₹${fmt(mpMetrics.avgPerStoreMTD)}\n\n`;
+    output += `• *Current DRR:* ${fmt(mpMetrics.currentDRR)}\n`;
+    output += `• *Required DRR:* ${fmt(mpMetrics.requiredDRR)}\n`;
+    output += `• *Avg/Store (Today):* ${fmt(mpMetrics.avgPerStoreToday)}\n`;
+    output += `• *Avg/Store (MTD):* ${fmt(mpMetrics.avgPerStoreMTD)}\n\n`;
 
     output += `*KPIs (TODAY / MTD)*\n`;
     output += `• *NOB:* ${mpMetrics.todayNob}  _(Avg MTD: ${mpMetrics.avgMtdNob})_\n`;
     output += `• *UPT:* ${mpMetrics.todayUpt.toFixed(2)}  _(MTD: ${mpMetrics.mtdUpt.toFixed(2)})_\n`;
-    output += `• *ABV:* ₹${fmt(mpMetrics.todayAbv)} _(MTD: ₹${fmt(mpMetrics.mtdAbv)})_\n`;
-    output += `• *ASP:* ₹${fmt(mpMetrics.todayAsp)} _(MTD: ₹${fmt(mpMetrics.mtdAsp)})_\n`;
+    output += `• *ABV:* ${fmt(mpMetrics.todayAbv)} _(MTD: ${fmt(mpMetrics.mtdAbv)})_\n`;
+    output += `• *ASP:* ${fmt(mpMetrics.todayAsp)} _(MTD: ${fmt(mpMetrics.mtdAsp)})_\n`;
     if (mpScrapValue !== null) {
       output += `• *Scrap Items:* ${fmt(mpScrapValue)}\n`;
     }
@@ -696,7 +696,7 @@ export default function DashboardView({
       output += `• None\n`;
     } else {
       for (const store of below5kNonZero) {
-        output += `• *${store.name}:* ₹${fmt(store.sales)}\n`;
+        output += `• *${store.name}:* ${fmt(store.sales)}\n`;
       }
     }
     return output;
