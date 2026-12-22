@@ -218,7 +218,7 @@ export const COMBO_2027_OFFERS = [
     mrpTotal: 4594,
     items: [
       { codes: ["19003793"], desc: "ULTRA FAST COPPER", mrp: 2595 },
-      { codes: ["19004791"], desc: "CERA STEEL KADAI 240", mrp: 1999 },
+      { codes: ["19004791", "19004848", "19004900"], desc: "CERA STEEL KADAI 240", mrp: 1999 },
     ],
   },
   {
@@ -236,7 +236,7 @@ export const COMBO_2027_OFFERS = [
     id: "2027_erc_ss_pan",
     region: "PAN INDIA",
     name: "ERC SS COMBO (INOX ERC 1.8L DX)",
-    offerPrice: 2027,
+    offerPrice: 2600,
     mrpTotal: 4695,
     items: [
       { codes: ["19004368"], desc: "PG INOX ERC 1.8L DX", mrp: 4695 },

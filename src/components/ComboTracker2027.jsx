@@ -19,7 +19,7 @@ import toast from "react-hot-toast";
 import { saveAs } from "file-saver";
 import * as XLSX from "xlsx";
 
-const DEFAULT_COMBO_INPUT = "2027, 2599, 2699, 6999, 10995, 11995";
+const DEFAULT_COMBO_INPUT = "2027, 2599, 2600, 2699, 6999, 10995, 11995";
 
 function parseNumber(val) {
   if (typeof val === "number") return isNaN(val) ? 0 : val;
